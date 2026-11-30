@@ -74,6 +74,8 @@ export interface Memo extends MemoMeta {
   version: string
 }
 
+export const MAX_MEMO_CONTENT_LENGTH = 2_000_000
+
 export interface MemoInput {
   title: string
   content: string

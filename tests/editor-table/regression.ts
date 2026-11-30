@@ -9,6 +9,7 @@ import type { Memo } from '../../shared/types/memo'
 import { MemoBlockSelection } from '../../app/utils/editor-interactions'
 import { applyMemoPaste } from '../../app/utils/editor-paste'
 import { equivalentEditorMarkdown } from '../../app/utils/canonical-editor-markdown'
+import { drawingMarkdown } from '../../app/utils/memo-drawing'
 
 const run = document.querySelector<HTMLButtonElement>('#run')!
 const status = document.querySelector<HTMLElement>('#status')!
@@ -670,6 +671,36 @@ run.addEventListener('click', async () => {
       const content = editor.getMarkdown()
       assert(!content.includes('<table') && !content.includes('memo-table-corner'), '보기용 레이아웃이 GFM 저장 형식에 섞임')
     } finally { editor.destroy() }
+  })
+  await check('그림 블록: Markdown·다단·클립보드 왕복에서 저장한 장면과 읽을 수 없는 마커를 보존한다', async () => {
+    const payload = JSON.stringify({ version: 1, width: 520, height: 340, scene: '{"text":"한글 & <그림>"}' })
+    const future = JSON.stringify({ version: 2, width: 500, height: 360, scene: null })
+    const malformed = '" <script> &quot; & 한글\n끝'
+    const first = makeEditor(`앞 문단\n\n${drawingMarkdown(payload)}\n\n${drawingMarkdown(malformed)}\n\n<div data-memo-columns="2"><div data-memo-column="">${drawingMarkdown(future)}</div><div data-memo-column=""><p>열 본문</p></div></div>\n\n뒤 문단`)
+    const drawingPayloads = (editor: Editor) => [...editor.view.dom.querySelectorAll('[data-memo-drawing]')].map(node => node.getAttribute('data-memo-drawing'))
+    try {
+      same(drawingPayloads(first), [payload, malformed, future], 'HTML 속성 디코딩')
+      assert(first.view.dom.querySelector('[data-memo-columns] [data-memo-drawing]'), '다단 그림 위치 손실')
+      assert(!first.view.dom.querySelector('script'), '마커 값이 태그가 됨')
+      assert(first.state.doc.textContent.includes('뒤 문단'), '마커 다음 문단 손실')
+      const stored = first.getMarkdown()
+      const created = await api('create', { content: stored })
+      const reloaded = await api('get', { id: created.id })
+      const readOnly = makeEditor(reloaded.content, { readonly: true })
+      try {
+        same(drawingPayloads(readOnly), [payload, malformed, future], '저장 및 읽기 전용 왕복')
+        same(canonicalMarkdown(readOnly.getMarkdown()), canonicalMarkdown(stored), '다시 저장할 때 원문 변경')
+      } finally { readOnly.destroy() }
+
+      const drawing = first.view.dom.querySelector('[data-memo-drawing]')
+      const pasted = makeEditor('')
+      try {
+        const clipboard = new DataTransfer()
+        clipboard.setData('text/html', drawing?.outerHTML ?? '')
+        pasted.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+        same(drawingPayloads(pasted), [payload], '클립보드 HTML 왕복')
+      } finally { pasted.destroy() }
+    } finally { first.destroy() }
   })
   for (const columns of [2, 3, 4] as const) {
     await check(`${columns}열: 삽입·저장·재조회 3회·읽기 전용에서 내용과 이미지 경로 유지`, async () => {

@@ -1,7 +1,7 @@
 /**
  * 신뢰 경계 — 요청 본문은 화면이 만들지만 통째로 믿지 않는다. 여기서 좁히고 안쪽으로는 좁힌 타입만 보낸다.
  */
-import type { CreateMemoInput, FolderOrder, MemoInput, UpdateMemoInput } from '../../shared/types/memo'
+import { MAX_MEMO_CONTENT_LENGTH, type CreateMemoInput, type FolderOrder, type MemoInput, type UpdateMemoInput } from '../../shared/types/memo'
 import { isDateString } from '../../shared/utils/memo-date'
 import { MAX_ORDER_ITEMS } from '../../shared/utils/order'
 import { cleanTags, MAX_TAG_LENGTH, MAX_TAGS } from '../../shared/utils/tags'
@@ -9,7 +9,6 @@ import { isTodoPriority } from '../../shared/utils/todo'
 import { MemoError } from './errors'
 
 const MAX_TITLE = 200
-const MAX_CONTENT = 2_000_000
 
 type Body = Record<string, unknown>
 
@@ -56,7 +55,7 @@ function tagsOrUndefined(body: Body, key: string) {
 
 function memoInput(body: Body): MemoInput {
   const title = str(body, 'title', MAX_TITLE).trim()
-  const content = str(body, 'content', MAX_CONTENT)
+  const content = str(body, 'content', MAX_MEMO_CONTENT_LENGTH)
   const date = dateOrNull(body, 'date')
   let dateEnd = dateOrNull(body, 'dateEnd')
   if (dateEnd && !date) bad('끝 날짜만 있고 시작 날짜가 없습니다')

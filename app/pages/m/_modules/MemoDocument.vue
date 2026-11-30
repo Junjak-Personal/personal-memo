@@ -4,22 +4,24 @@
  * 에디터 기능은 nuxt-ui-templates/editor 에 있는 것 전부에서 멘션·AI·공동 편집을 뺀 것이다 (§7.3.1).
  * 저장은 useMemoAutosave, 폰의 네이티브 툴바는 useNativeBridge 가 맡는다.
  */
-import type { Editor as CoreEditor } from '@tiptap/core'
+import type { Editor as CoreEditor, EditorEvents } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Editor, JSONContent } from '@tiptap/vue-3'
 import type { RouteLocationNormalized } from 'vue-router'
-import type { Memo } from '#shared/types/memo'
+import { MAX_MEMO_CONTENT_LENGTH, type Memo } from '#shared/types/memo'
 import { toDisplaySrc, toOriginalSrc, toStoredSrc } from '#shared/utils/asset-path'
 import { ATTACHMENT_NAME_HEADER } from '#shared/utils/attachments'
 import { cleanTags, MAX_TAG_LENGTH, MAX_TAGS, sameTags, TAG_DELIMITER } from '#shared/utils/tags'
 import { isScheduled } from '#shared/utils/todo'
+import { MemoDrawingWithView } from '~/components/editor/memo-drawing-node-view'
 import { equivalentEditorMarkdown } from '~/utils/canonical-editor-markdown'
 import { emojiItems } from '~/utils/editor-emoji'
 import { memoExtensions } from '~/utils/editor-extensions'
 import { MemoBlockSelection } from '~/utils/editor-interactions'
 import { MemoOutlineExtension } from '~/utils/memo-outline'
+import { createDrawing, drawingMarkdown, type DrawingSize } from '~/utils/memo-drawing'
 import { type MemoDraft, markDraftConflict, notifyMemoSaved, removeDraft, removeSavedDraft, writeDraft } from '~/utils/memo-drafts'
 import { AttachmentDownload, AttachmentUpload } from './editor/AttachmentUploadExtension'
 import { ImageUpload } from './editor/ImageUploadExtension'
@@ -27,7 +29,7 @@ import { blockHandleOptions, blockHandleUi } from './editor/drag-handle-options'
 import MobileBlockMove from './editor/MobileBlockMove.vue'
 import {
   bubbleToolbarItems,
-  customHandlers,
+  editorHandlers,
   dragHandleItems,
   imageToolbarItems,
   suggestionItems,
@@ -35,6 +37,7 @@ import {
   toolbarItems,
 } from './editor/items'
 import LinkDialog from './editor/LinkDialog.vue'
+import MemoDrawingDialog from './editor/MemoDrawingDialog.vue'
 import LinkPopover from './editor/LinkPopover.vue'
 import MemoActions from './MemoActions.vue'
 import MemoCalendarSyncBadge from './MemoCalendarSyncBadge.vue'
@@ -107,6 +110,14 @@ const referenceTitles = computed(() => tree.value ? new Map(tree.value.memos.fil
 const selectedNode = ref<{ node: JSONContent | null; pos: number }>()
 const blockMoveActive = ref(false)
 const linkOpen = ref(false)
+const drawingOpen = ref(false)
+const drawingError = ref('')
+const customHandlers = editorHandlers(openDrawingDialog)
+let drawingTarget: { editor: Editor; position: () => number; release: () => void } | null = null
+
+watch(drawingOpen, (open) => {
+  if (!open) clearDrawingTarget()
+})
 const sourceOpen = ref(false)
 const sourceContent = ref('')
 const sourceSaving = ref(false)
@@ -193,6 +204,7 @@ const extensions = memoExtensions(
     title: (id, fallback) => referenceTitles.value ? (referenceTitles.value.get(id) ?? '삭제되었거나 열 수 없는 메모') : fallback,
     onOpen: (id) => { void navigateTo(memoPath(id)) },
   },
+  MemoDrawingWithView,
 )
 const editorProps = {
   attributes: { autocorrect: 'on', autocapitalize: 'off' },
@@ -223,6 +235,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   alive = false
+  clearDrawingTarget()
   if (titleTimer) clearTimeout(titleTimer)
   document.removeEventListener('visibilitychange', onVisibility)
   window.removeEventListener('beforeunload', beforeUnload)
@@ -450,6 +463,38 @@ function onContentChange(value: string) {
   const changed = shouldSaveMarkdown(value, content.value, initial ? baseline : null)
   content.value = value
   if (changed) autosave?.changed()
+}
+
+function openDrawingDialog(editor: Editor) {
+  clearDrawingTarget()
+  let position = editor.state.selection.to
+  const mapPosition = ({ transaction }: EditorEvents['transaction']) => { position = transaction.mapping.map(position) }
+  editor.on('transaction', mapPosition)
+  drawingTarget = { editor, position: () => position, release: () => { editor.off('transaction', mapPosition) } }
+  drawingError.value = ''
+  drawingOpen.value = true
+}
+
+function clearDrawingTarget() {
+  drawingTarget?.release()
+  drawingTarget = null
+}
+
+async function insertDrawing(size: DrawingSize) {
+  if (!drawingTarget?.editor.isEditable || drawingTarget.editor.isDestroyed) return
+  const { editor, position } = drawingTarget
+  const drawing = createDrawing(size)
+  if (editor.getMarkdown().length + drawingMarkdown(drawing.attrs.drawing).length + 2 > MAX_MEMO_CONTENT_LENGTH) {
+    drawingError.value = '메모 용량 한도를 넘어서 그림을 넣을 수 없습니다.'
+    return
+  }
+  if (!editor.commands.insertContentAt(position(), drawing)) {
+    drawingError.value = '이 위치에 그림을 넣지 못했습니다.'
+    return
+  }
+  drawingOpen.value = false
+  await nextTick()
+  if (!editor.isDestroyed) editor.commands.focus()
 }
 
 const TITLE_DELAY_MS = 5000
@@ -882,6 +927,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
       </UEditorDragHandle>
 
       <LinkDialog v-model:open="linkOpen" :editor="editor" />
+      <MemoDrawingDialog v-model:open="drawingOpen" :error="drawingError" @insert="insertDrawing" />
       <MemoLinkSuggestions :editor="editor" :flush="flushAll" :memo-id="autosave.currentId" :folder="() => currentFolder" :disabled="blockMoveActive || memo.unreadable" />
 
       <!-- 원본 보기 — 확대가 막혀 있으니 「원래 크기」로 놓고 밀어서 본다 -->

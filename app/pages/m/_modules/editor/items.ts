@@ -10,6 +10,7 @@ import type { Editor, JSONContent } from '@tiptap/vue-3'
 import { ulid } from '#shared/utils/ulid'
 import type {} from '~/utils/editor-columns'
 import { tableEditFormat } from '~/utils/editor-table'
+import { DRAWING_TYPE } from '~/utils/memo-drawing'
 
 /** 「바꾸기」 대상 — 슬래시 메뉴·말풍선 툴바·끌기 손잡이가 같은 목록을 쓴다 */
 const BLOCK_TYPES = [
@@ -48,6 +49,7 @@ const NODE_LABELS: Record<string, string> = {
   attachmentUpload: '파일 첨부',
   table: '표',
   memoColumns: '열 배치',
+  [DRAWING_TYPE]: '그림',
   memoColumn: '열',
   horizontalRule: '구분선',
 }
@@ -106,7 +108,23 @@ export const customHandlers = {
   },
 } satisfies EditorCustomHandlers
 
-type Handlers = typeof customHandlers
+export function editorHandlers(openDrawing: (editor: Editor) => void) {
+  return {
+    ...customHandlers,
+    drawing: {
+      canExecute: (editor: Editor) => !!editor.schema.nodes[DRAWING_TYPE],
+      execute: (editor: Editor) => editor.chain().command(() => {
+        if (!editor.isEditable) return false
+        openDrawing(editor)
+        return true
+      }),
+      isActive: () => false,
+      isDisabled: (editor: Editor) => !editor.isEditable,
+    },
+  } satisfies EditorCustomHandlers
+}
+
+type Handlers = ReturnType<typeof editorHandlers>
 type TestableToolbarItem = EditorToolbarItem<Handlers> & { 'data-testid'?: string }
 
 /** 위 줄에 늘 떠 있는 툴바 */
@@ -123,6 +141,7 @@ export const toolbarItems: (EditorToolbarItem<Handlers> & { 'data-testid'?: stri
   [
     { kind: 'imageUpload', icon: 'i-material-symbols-image-outline', tooltip: { text: '이미지' } },
     { kind: 'attachmentUpload', icon: 'i-material-symbols-attach-file', tooltip: { text: '파일 첨부' }, 'aria-label': '파일 첨부', 'data-testid': 'memo-attachment-insert' },
+    { kind: 'drawing', icon: 'i-material-symbols-draw-outline', tooltip: { text: '그림 넣기' }, 'aria-label': '그림 넣기', 'data-testid': 'memo-drawing-insert' },
   ],
   [
     {
@@ -177,6 +196,7 @@ export const suggestionItems = [
     { kind: 'emoji', label: '이모지', icon: 'i-material-symbols-add-reaction-outline', keywords: ['emoji'] },
     { kind: 'imageUpload', label: '이미지', icon: 'i-material-symbols-image-outline', keywords: ['image', 'img', '사진'] },
     { kind: 'attachmentUpload', label: '파일 첨부', icon: 'i-material-symbols-attach-file', keywords: ['file', 'attachment', '파일', '첨부'] },
+    { kind: 'drawing', label: '그림 넣기', icon: 'i-material-symbols-draw-outline', keywords: ['excalidraw', 'drawing', 'draw', '그리기', '그림'] },
     { kind: 'table', label: '표', icon: 'i-material-symbols-table-outline', keywords: ['table'] },
     ...COLUMN_TYPES,
     { kind: 'horizontalRule', label: '구분선', icon: 'i-material-symbols-horizontal-rule', keywords: ['hr', 'line', '선'] },

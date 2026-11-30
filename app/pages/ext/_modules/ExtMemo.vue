@@ -6,6 +6,7 @@
  */
 import type { PublicMemo, PublicMemoSummary, PublicTreeResponse } from '#shared/types/memo'
 import { isRelativeSrc } from '#shared/utils/asset-path'
+import { MemoDrawingWithView } from '~/components/editor/memo-drawing-node-view'
 import { memoExtensions } from '~/utils/editor-extensions'
 import { disablePublicMemoLinks, preventPublicMemoLink, publicMemoHref } from '~/utils/public-memo-links'
 
@@ -30,7 +31,7 @@ const imageBase = `/api/ext/${encodeURIComponent(props.memoId)}/image?src=`
 const extensions = memoExtensions({
   toDisplay: (src: string) => (isRelativeSrc(src) ? imageBase + encodeURIComponent(src) : src),
   toStored: (src: string) => src,
-}, [], { publicHref: resolvePublicHref })
+}, [], { publicHref: resolvePublicHref }, MemoDrawingWithView)
 
 const updatedLabel = computed(() =>
   memo.value?.updated ? new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(memo.value.updated)) : null,

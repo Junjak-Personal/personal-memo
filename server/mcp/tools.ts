@@ -15,6 +15,7 @@ import { MemoError } from '../memo/errors'
 import { MAX_IMAGE_BYTES } from '../memo/images'
 import { parseCreateInput, parseUpdateInput } from '../memo/input'
 import type { MemoStore } from '../memo/store'
+import { buildDiagramBlock, diagramInput } from './diagram'
 import { UPLOAD_MAX_PIXELS } from './uploads'
 
 export interface McpDeps {
@@ -33,6 +34,7 @@ export interface McpDeps {
 const INSTRUCTIONS = `개인 마크다운 메모 앱이다. 메모는 폴더 안의 .md 파일이고 제목·날짜·태그·할 일 상태를 따로 가진다.
 - 고치기 전에 read_memo 로 읽고 그때 받은 version 을 update_memo 에 넘긴다. 그 사이 바뀌었으면 거절되니 다시 읽고 고친다.
 - 본문은 CommonMark + GFM 마크다운(목록은 "- ", 체크리스트 "- [ ]", 표). 제목은 본문에 다시 쓰지 않는다.
+- 편집 가능한 다이어그램은 read_memo 에서 받은 version 과 도형·연결 목록을 insert_diagram 에 넘겨 메모의 첫 블록으로 넣는다.
 - 다른 메모를 가리킬 때는 [제목](/m/<id>) 로 쓴다. 앱 주소(https://…/m/<id>)를 통째로 넣으면 외부 링크로 열리고 그 메모의 「참조하는 메모」에도 잡히지 않는다.
 - 날짜가 있는 미완료 할 일만 사용자의 구글 캘린더에 종일 일정으로 보인다. 일반 메모는 날짜를 지정해도 일정에 포함하지 않는다.
 - 할 일은 「${TODO_FOLDER}」 폴더에만 있다. 할 일로 두면 그 폴더로 옮겨지고, 풀면 최상위로 옮겨진다. 그 폴더로 옮기면 할 일, 밖으로 옮기면 일반 메모가 된다.
@@ -232,6 +234,27 @@ export function buildMcpServer(deps: McpDeps) {
         deps.notify?.(memo)
         write('update_memo', memo.id)
         return json({ ...brief(memo), path: memo.path, version: memo.version })
+      }),
+  )
+
+  server.registerTool(
+    'insert_diagram',
+    {
+      title: 'Excalidraw 다이어그램 넣기',
+      description: '기존 메모 맨 앞에 편집 가능한 Excalidraw 블록을 넣는다. read_memo 의 version 이 필요하다. nodes 의 행·열에 도형을 배치하고 edges 로 연결한다.',
+      inputSchema: { id: z.string().min(1), version: z.string().min(1), ...diagramInput },
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    ({ id, version, height, nodes, edges }) =>
+      run(async () => {
+        const current = await store.get(id)
+        const block = buildDiagramBlock({ height, nodes, edges })
+        const content = current.content ? `${block}\n\n${current.content}` : block
+        const memo = await store.update(id, parseUpdateInput({
+          title: current.title, date: current.date, dateEnd: current.dateEnd, content, baseVersion: version,
+        }))
+        write('insert_diagram', memo.id)
+        return json({ ...brief(memo), path: memo.path, version: memo.version, nodeCount: nodes.length, edgeCount: edges.length })
       }),
   )
 

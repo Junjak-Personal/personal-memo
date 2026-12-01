@@ -2,9 +2,11 @@ import { Component, createElement } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CaptureUpdateAction, Excalidraw, loadFromBlob, MainMenu, serializeAsJSON } from '@excalidraw/excalidraw'
+import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import { z } from 'zod'
 import '@excalidraw/excalidraw/index.css'
+import { MCP_DIAGRAM_MARKER } from '../../shared/utils/memo-drawing'
 import { createDrawingDiagram } from './memo-drawing-diagrams'
 import type { MemoDrawingDiagram } from './memo-drawing-diagrams'
 
@@ -19,15 +21,18 @@ function unsupported(type: string) {
   return type === 'image' || type === 'embeddable' || type === 'iframe'
 }
 
-async function restoreDrawing(scene: string): Promise<ExcalidrawInitialDataState> {
+async function restoreDrawing(scene: string) {
   const header = sceneHeader.parse(JSON.parse(scene))
   if (header.elements.some(element => unsupported(element.type))) throw new Error('Unsupported drawing element')
   const restored = await loadFromBlob(new Blob([scene], { type: 'application/json' }), null, null)
   if (restored.elements.length !== header.elements.length) throw new Error('Incomplete drawing scene')
   return {
-    elements: restored.elements,
-    appState: { viewBackgroundColor: restored.appState.viewBackgroundColor },
-    scrollToContent: true,
+    data: {
+      elements: restored.elements,
+      appState: { viewBackgroundColor: restored.appState.viewBackgroundColor },
+      scrollToContent: true,
+    } satisfies ExcalidrawInitialDataState,
+    fitOnOpen: restored.elements.some(({ customData }) => customData && Object.hasOwn(customData, MCP_DIAGRAM_MARKER)),
   }
 }
 
@@ -51,7 +56,7 @@ interface DrawingCanvasOptions {
 }
 
 export async function mountMemoDrawing(options: DrawingCanvasOptions) {
-  const initialData = options.initialScene === null ? null : await restoreDrawing(options.initialScene)
+  const restored = options.initialScene === null ? null : await restoreDrawing(options.initialScene)
   if (!options.isCurrent()) return null
   const root = createRoot(options.host)
   let editable: boolean | undefined
@@ -77,6 +82,7 @@ export async function mountMemoDrawing(options: DrawingCanvasOptions) {
     lastRevision = revision
     if (first) {
       options.onReady(visible.length === 0)
+      if (restored?.fitOnOpen && visible.length) fitDrawing(visible)
       return
     }
     if (!editable) return
@@ -106,11 +112,15 @@ export async function mountMemoDrawing(options: DrawingCanvasOptions) {
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     })
     api.setActiveTool({ type: 'selection' })
+    fitDrawing(diagram)
+  }
 
+  function fitDrawing(elements: readonly ExcalidrawElement[]) {
+    if (!api) return
     const board = options.host.getBoundingClientRect()
     const toolbar = options.host.querySelector('.App-toolbar-container')?.getBoundingClientRect()
     const footer = options.host.querySelector('.App-bottom-bar footer, .layer-ui__wrapper__footer')?.getBoundingClientRect()
-    api.scrollToContent(diagram, {
+    api.scrollToContent(elements, {
       fitToViewport: true,
       maxZoom: 1,
       canvasOffsets: {
@@ -126,7 +136,7 @@ export async function mountMemoDrawing(options: DrawingCanvasOptions) {
     if (editable === next) return
     editable = next
     root.render(createElement(DrawingErrorBoundary, { onError: options.onError, children: createElement(Excalidraw, {
-      initialData,
+      initialData: restored?.data ?? null,
       viewModeEnabled: !editable,
       theme: 'dark',
       autoFocus: false,

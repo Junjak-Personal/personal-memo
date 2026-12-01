@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MCP_DIAGRAM_MARKER, parseDrawing } from '../../shared/utils/memo-drawing'
 import { MemoStore } from '../memo/store'
 import { buildMcpServer } from './tools'
 
@@ -55,6 +56,7 @@ describe('MCP 도구', () => {
         'create_folder',
         'create_image_upload',
         'create_memo',
+        'insert_diagram',
         'list_memos',
         'list_todos',
         'move_memo',
@@ -105,6 +107,60 @@ describe('MCP 도구', () => {
     const fresh = (await call('read_memo', { id: memo.id })).data
     const cleared = await call('update_memo', { id: memo.id, version: fresh.version, date: null })
     expect(cleared.data).toMatchObject({ date: null, dateEnd: null })
+  })
+
+  it('다이어그램 — Excalidraw 블록을 만들고 기존 본문과 메타데이터를 보존한다', async () => {
+    const content = '## 기존 기록\n\n```txt\n열린 코드 블록도 그대로\n'
+    const created = await call('create_memo', { title: '설계', content, date: '2026-12-01', tags: ['업무'] })
+    const args = {
+      id: created.data.id,
+      version: created.data.version,
+      height: 460,
+      nodes: [
+        { id: 'request', label: '요청 <검토> & 승인', column: 0, row: 0, shape: 'ellipse' },
+        { id: 'decision', label: '결정', column: 1, row: 0, shape: 'diamond' },
+      ],
+      edges: [{ from: 'request', to: 'decision', label: '확인' }],
+    }
+    const inserted = await call('insert_diagram', args)
+    expect(inserted.isError, inserted.text).toBe(false)
+    expect(inserted.data).toMatchObject({ id: args.id, title: '설계', tags: ['업무'], date: '2026-12-01', nodeCount: 2, edgeCount: 1 })
+    expect(inserted.data.version).not.toBe(args.version)
+
+    const saved = (await call('read_memo', { id: args.id })).data
+    const attribute = /^<div data-memo-drawing="([^"]+)"><\/div>\n\n/.exec(saved.content)?.[1]
+    if (!attribute) throw new Error('저장된 본문에서 그림 블록을 찾을 수 없습니다')
+    expect(attribute).toContain('&lt;검토&gt; &amp; 승인')
+    expect(saved.content.endsWith(content)).toBe(true)
+    const record = parseDrawing(attribute.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'))
+    expect(record).toMatchObject({ version: 1, height: 460, scene: expect.any(String) })
+    if (!record?.scene) throw new Error('그림 블록에 Excalidraw 데이터가 없습니다')
+    const scene = JSON.parse(record.scene)
+    expect(scene).toMatchObject({ type: 'excalidraw', version: 2, files: {} })
+    expect(scene.elements).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'ellipse', id: expect.any(String), customData: { [MCP_DIAGRAM_MARKER]: true } }),
+      expect.objectContaining({ type: 'diamond', id: expect.any(String) }),
+      expect.objectContaining({ type: 'text', originalText: '요청 <검토> & 승인' }),
+      expect.objectContaining({ type: 'arrow', startBinding: { elementId: expect.any(String), focus: 0, gap: expect.any(Number) }, endBinding: { elementId: expect.any(String), focus: 0, gap: expect.any(Number) } }),
+    ]))
+
+    const retry = await call('insert_diagram', args)
+    expect(retry.isError).toBe(true)
+    expect(retry.text).toContain('read_memo')
+    expect((await call('read_memo', { id: args.id })).data.content).toBe(saved.content)
+  })
+
+  it('다이어그램 — 없는 노드로 향하는 연결은 저장 전에 거절한다', async () => {
+    const created = await call('create_memo', { title: '원본', content: '원래 본문\n' })
+    const invalid = await call('insert_diagram', {
+      id: created.data.id,
+      version: created.data.version,
+      nodes: [{ id: 'a', label: '시작', column: 0, row: 0 }],
+      edges: [{ from: 'a', to: 'missing' }],
+    })
+    expect(invalid.isError).toBe(true)
+    expect(invalid.text).toContain('없는 노드')
+    expect((await call('read_memo', { id: created.data.id })).data).toMatchObject({ content: '원래 본문\n', version: created.data.version })
   })
 
   it('할 일·검색·캘린더', async () => {

@@ -16,6 +16,7 @@ import { ATTACHMENT_NAME_HEADER } from '#shared/utils/attachments'
 import { cleanTags, MAX_TAG_LENGTH, MAX_TAGS, sameTags, TAG_DELIMITER } from '#shared/utils/tags'
 import { isScheduled } from '#shared/utils/todo'
 import { MemoDrawingWithView } from '~/components/editor/memo-drawing-node-view'
+import { MemoTasteChartWithView } from '~/components/editor/memo-taste-chart-node-view'
 import { equivalentEditorMarkdown } from '~/utils/canonical-editor-markdown'
 import { emojiItems } from '~/utils/editor-emoji'
 import { memoExtensions } from '~/utils/editor-extensions'
@@ -205,6 +206,7 @@ const extensions = memoExtensions(
     onOpen: (id) => { void navigateTo(memoPath(id)) },
   },
   MemoDrawingWithView,
+  MemoTasteChartWithView,
 )
 const editorProps = {
   attributes: { autocorrect: 'on', autocapitalize: 'off' },

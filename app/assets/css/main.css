@@ -1,5 +1,9 @@
+@layer theme, base, memo-jds, components, utilities;
+@import "@junjak-personal/design-system-vue/styles.css" layer(memo-jds);
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+body { font-family: var(--font-sans); }
 
 /* 첫 HTML 준비 화면과 Vue 인계 뒤 화면은 같은 크기·바탕을 유지한다. */
 .memo-startup { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 32px; background: #fff; color: #171717; text-align: center; }

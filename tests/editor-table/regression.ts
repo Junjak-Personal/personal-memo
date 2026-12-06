@@ -10,6 +10,7 @@ import { MemoBlockSelection } from '../../app/utils/editor-interactions'
 import { applyMemoPaste } from '../../app/utils/editor-paste'
 import { equivalentEditorMarkdown } from '../../app/utils/canonical-editor-markdown'
 import { drawingMarkdown } from '../../app/utils/memo-drawing'
+import { editTasteProfile, emptyTasteProfile, parseTasteChart, tasteChartMarkdown, tasteChartMarker } from '../../app/utils/memo-taste-chart'
 
 const run = document.querySelector<HTMLButtonElement>('#run')!
 const status = document.querySelector<HTMLElement>('#status')!
@@ -700,6 +701,43 @@ run.addEventListener('click', async () => {
         pasted.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
         same(drawingPayloads(pasted), [payload], '클립보드 HTML 왕복')
       } finally { pasted.destroy() }
+    } finally { first.destroy() }
+  })
+  await check('향·맛 차트: 기존 좌표를 새 프로필로 읽고 호환되는 점수와 원래 좌표를 보존한다', async () => {
+    const beer = editTasteProfile(emptyTasteProfile('beer'), {
+      scores: { hopAroma: 0, bitterness: 3 }, notes: { floral: '꽃 & 감귤 <기록>' },
+    })
+    const sake = editTasteProfile(emptyTasteProfile('sake'), {
+      sakePoint: { axes: 'dryness-body', x: 2, y: 4 },
+      attributes: [{ group: 'aroma', key: 'custom-aroma-1', label: '백합' }],
+    })
+    const whisky = editTasteProfile(emptyTasteProfile('whisky'), { whiskyStageNotes: { nose: '꽃', finish: '장작' } })
+    assert(beer && sake && whisky, '새 차트의 술별 데이터가 유효하지 않음')
+    const markers = ['beer:1:5', 'sake:5:1', 'whisky:2:5', 'whisky', ...[beer, sake, whisky].map(tasteChartMarker), 'future:"<script>&"']
+    const source = ['앞 문단', ...markers.map(tasteChartMarkdown), '뒤 문단'].join('\n\n')
+    const first = makeEditor(source)
+    try {
+      const created = await api('create', { content: first.getMarkdown() })
+      const stored = await api('get', { id: created.id })
+      const reader = makeEditor(stored.content, { readonly: true })
+      try {
+        const charts = [...reader.view.dom.querySelectorAll('[data-memo-taste-chart]')]
+          .map(node => node.getAttribute('data-memo-taste-chart'))
+        same(charts, markers, '저장한 차트 마커')
+        const [oldBeer, oldSake, oldWhisky, emptyWhisky, ...current] = charts.map(marker => parseTasteChart(marker ?? ''))
+        same(oldBeer?.scores, { body: 1, hopAroma: 5 }, '맥주 홉 향과 바디만 매핑')
+        same(oldBeer?.previousPoint, { x: 1, y: 5 }, '맥주 원래 좌표')
+        assert(oldSake?.kind === 'sake', '기존 니혼슈 프로필을 읽지 못함')
+        same([oldSake.scores, oldSake.sakePoint, oldSake.previousPoint], [{}, null, { x: 5, y: 1 }], '니혼슈 원래 축의 수치는 새 좌표와 분리')
+        const edited = editTasteProfile(oldSake, { scores: { floral: 3 } })
+        same(edited?.previousPoint, { x: 5, y: 1 }, '편집 뒤 원래 좌표')
+        same(oldWhisky?.scores, { smoke: 5 }, '위스키 스모키함만 매핑')
+        same(oldWhisky?.previousPoint, { x: 2, y: 5 }, '위스키 원래 좌표')
+        same(emptyWhisky, emptyTasteProfile('whisky'), '빈 이전 차트')
+        same(current, [beer, sake, whisky, null], '새 차트와 미지원 마커')
+        same(canonicalMarkdown(reader.getMarkdown()), canonicalMarkdown(source), '다시 읽은 뒤 마크다운')
+        assert(!reader.view.dom.querySelector('script'), '차트 속성의 문자열이 태그가 됨')
+      } finally { reader.destroy() }
     } finally { first.destroy() }
   })
   for (const columns of [2, 3, 4] as const) {

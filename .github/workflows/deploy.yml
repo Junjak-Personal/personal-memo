@@ -25,6 +25,7 @@ concurrency:
 # 저장소를 읽기만 한다 — GITHUB_TOKEN 이 쓰기 권한을 갖지 않게
 permissions:
   contents: read
+  packages: read
 
 jobs:
   verify:
@@ -44,8 +45,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: '@junjak-personal'
 
       - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
@@ -58,9 +63,23 @@ jobs:
       - name: Stage demo seed tests
         run: node --test scripts/stage-demo/seed.test.mjs
 
-      # 빌드는 이미지 안에서 다시 하지만, 실패를 운영 머신까지 끌고 가지 않으려고 먼저 본다.
       - name: Build
         run: pnpm build
+
+      - name: Archive verified Nitro output
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: tar -czf "$RUNNER_TEMP/memo-nitro.tar.gz" -C .output .
+
+      - name: Upload verified Nitro output
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: memo-nitro-${{ github.sha }}
+          path: ${{ runner.temp }}/memo-nitro.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -73,10 +92,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Download verified Nitro output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: memo-nitro-${{ github.sha }}
+          path: ${{ runner.temp }}/memo-nitro
+
       # BuildKit 을 끄는 이유: 러너의 docker-buildx-plugin 이 낡으면 BuildKit 빌드가
       # "buildx component is missing or broken" 으로 통째로 죽는다. 이 Dockerfile 은 BuildKit 전용 문법을 안 쓴다.
       - name: Build image
-        run: DOCKER_BUILDKIT=0 docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t personal-memo:prd .
+        run: |
+          set -euo pipefail
+          mkdir -p .verified-nitro
+          tar -xzf "$RUNNER_TEMP/memo-nitro/memo-nitro.tar.gz" -C .verified-nitro
+          DOCKER_BUILDKIT=0 docker build --build-arg MEMO_USE_VERIFIED_OUTPUT=1 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t personal-memo:prd .
 
       # 🔴 볼륨은 러너 작업공간이 아니라 고정 절대경로다. $GITHUB_WORKSPACE 아래에 두면
       #    다음 체크아웃에서 메모가 통째로 날아간다. scripts/deploy.sh 와 같은 경로다.

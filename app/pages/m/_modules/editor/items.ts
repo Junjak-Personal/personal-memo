@@ -11,6 +11,7 @@ import { ulid } from '#shared/utils/ulid'
 import type {} from '~/utils/editor-columns'
 import { tableEditFormat } from '~/utils/editor-table'
 import { DRAWING_TYPE } from '~/utils/memo-drawing'
+import { createTasteChart, TASTE_CHART_TYPE } from '~/utils/memo-taste-chart'
 
 /** 「바꾸기」 대상 — 슬래시 메뉴·말풍선 툴바·끌기 손잡이가 같은 목록을 쓴다 */
 const BLOCK_TYPES = [
@@ -50,6 +51,7 @@ const NODE_LABELS: Record<string, string> = {
   table: '표',
   memoColumns: '열 배치',
   [DRAWING_TYPE]: '그림',
+  [TASTE_CHART_TYPE]: '향·맛 차트',
   memoColumn: '열',
   horizontalRule: '구분선',
 }
@@ -92,6 +94,12 @@ export const customHandlers = {
     execute: (editor: Editor) => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
     isActive: (editor: Editor) => editor.isActive('table'),
     isDisabled: undefined,
+  },
+  tasteChart: {
+    canExecute: (editor: Editor) => editor.can().insertContent(createTasteChart()),
+    execute: (editor: Editor) => editor.chain().focus().insertContent(createTasteChart()),
+    isActive: (editor: Editor) => editor.isActive(TASTE_CHART_TYPE),
+    isDisabled: (editor: Editor) => !editor.isEditable,
   },
   columns2: columnHandler(2),
   columns3: columnHandler(3),
@@ -142,6 +150,7 @@ export const toolbarItems: (EditorToolbarItem<Handlers> & { 'data-testid'?: stri
     { kind: 'imageUpload', icon: 'i-material-symbols-image-outline', tooltip: { text: '이미지' } },
     { kind: 'attachmentUpload', icon: 'i-material-symbols-attach-file', tooltip: { text: '파일 첨부' }, 'aria-label': '파일 첨부', 'data-testid': 'memo-attachment-insert' },
     { kind: 'drawing', icon: 'i-material-symbols-draw-outline', tooltip: { text: '그림 넣기' }, 'aria-label': '그림 넣기', 'data-testid': 'memo-drawing-insert' },
+    { kind: 'tasteChart', icon: 'i-material-symbols-grid-on', tooltip: { text: '향·맛 차트 넣기' }, 'aria-label': '향·맛 차트 넣기', 'data-testid': 'memo-taste-chart-insert' },
   ],
   [
     {
@@ -197,6 +206,7 @@ export const suggestionItems = [
     { kind: 'imageUpload', label: '이미지', icon: 'i-material-symbols-image-outline', keywords: ['image', 'img', '사진'] },
     { kind: 'attachmentUpload', label: '파일 첨부', icon: 'i-material-symbols-attach-file', keywords: ['file', 'attachment', '파일', '첨부'] },
     { kind: 'drawing', label: '그림 넣기', icon: 'i-material-symbols-draw-outline', keywords: ['excalidraw', 'drawing', 'draw', '그리기', '그림'] },
+    { kind: 'tasteChart', label: '향·맛 차트', icon: 'i-material-symbols-grid-on', keywords: ['taste', 'flavor', 'chart', '차트', '술', '맥주', '니혼슈', '위스키'] },
     { kind: 'table', label: '표', icon: 'i-material-symbols-table-outline', keywords: ['table'] },
     ...COLUMN_TYPES,
     { kind: 'horizontalRule', label: '구분선', icon: 'i-material-symbols-horizontal-rule', keywords: ['hr', 'line', '선'] },

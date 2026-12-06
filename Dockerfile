@@ -7,17 +7,24 @@
 
 FROM node:24-slim AS build
 WORKDIR /app
+ARG MEMO_USE_VERIFIED_OUTPUT=0
 
 # 의존성 레이어를 소스와 분리한다. 소스만 바뀐 배포는 이 레이어를 캐시로 건너뛴다.
 # nuxt.config.ts / tsconfig.json 은 postinstall 의 `nuxt prepare` 가 읽는다.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml nuxt.config.ts tsconfig.json ./
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml nuxt.config.ts tsconfig.json ./
 
 # pnpm 버전은 package.json 의 packageManager 하나가 정한다 (로컬 corepack · CI 와 같은 값).
-RUN npm i -g "$(node -p "require('./package.json').packageManager")"
-RUN pnpm install --frozen-lockfile
+RUN if [ "$MEMO_USE_VERIFIED_OUTPUT" != 1 ]; then \
+      npm i -g "$(node -p "require('./package.json').packageManager")" && \
+      pnpm install --frozen-lockfile; \
+    fi
 
 COPY . .
-RUN pnpm build
+RUN if [ "$MEMO_USE_VERIFIED_OUTPUT" = 1 ]; then \
+      test -s .verified-nitro/server/index.mjs && mv .verified-nitro .output; \
+    else \
+      pnpm build; \
+    fi
 
 
 FROM node:24-slim AS runtime

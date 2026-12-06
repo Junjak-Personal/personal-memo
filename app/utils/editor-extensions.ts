@@ -19,6 +19,7 @@ import { memoImageMarkdown } from './editor-image'
 import type { MemoReferenceOptions } from './memo-reference'
 import { MemoInteractions } from './editor-interactions'
 import { MemoDrawing } from './memo-drawing'
+import { MemoTasteChart } from './memo-taste-chart'
 
 /**
  * 밑줄 — 마크다운에는 `<u>text</u>` 로 쓴다.
@@ -231,6 +232,7 @@ export function memoExtensions(
   editOnly: AnyExtension[] = [],
   reference: Partial<MemoReferenceOptions> = {},
   drawing = MemoDrawing,
+  tasteChart = MemoTasteChart,
 ): AnyExtension[] {
   return [
     HtmlUnderline,
@@ -244,6 +246,7 @@ export function memoExtensions(
     memoTableKit(),
     memoColumnsKit(),
     drawing,
+    tasteChart,
     CodeBlockShiki.configure({
       defaultTheme: 'material-theme',
       themes: { light: 'material-theme-lighter', dark: 'material-theme-palenight' },

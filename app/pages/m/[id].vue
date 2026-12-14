@@ -45,7 +45,7 @@ function onRenamed(from: string, to: string) {
       suspensible — 다른 화면에서 처음 들어올 때는 Nuxt 의 페이지 전환이 메모를 받을 때까지 기다린다(지금과 같음).
     -->
     <MemoLoadingRegion :loading="pending" label="메모를 불러오는 중…" class="w-full min-w-0">
-      <div :inert="pending" :aria-busy="pending" class="w-full min-w-0" data-testid="memo-document-region">
+      <div :inert="pending" :aria-busy="pending" class="w-full min-w-0 motion-safe:transition-opacity motion-safe:duration-100 aria-busy:opacity-75" data-testid="memo-document-region">
         <Suspense suspensible @pending="pending = true" @resolve="pending = false">
           <MemoDocument :key="key" :memo-id="id" @renamed="onRenamed" />
         </Suspense>

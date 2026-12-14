@@ -32,6 +32,7 @@ describe('마지막 화면 저장소와 비동기 검증', () => {
       fetch: () => fetchTree(),
       message: () => '목록 오류',
     })
+    vi.stubGlobal('preloadRouteComponents', vi.fn().mockResolvedValue(undefined))
     vi.stubGlobal('useUserSession', () => ({ session }))
     vi.stubGlobal('useMemoTree', () => shared)
     vi.stubGlobal('$fetch', fetchTree)
@@ -46,7 +47,9 @@ describe('마지막 화면 저장소와 비동기 검증', () => {
   it('검증된 화면만 저장하고 다른 화면 방문은 마지막 허용 화면을 유지한다', async () => {
     const last = useLastScreen()
     await last.remember('/m/a', () => true)
-    expect(await last.restore()).toBe('/m/a')
+    const opening = last.restore()
+    expect(preloadRouteComponents).toHaveBeenCalledWith('/m/a')
+    expect(await opening).toBe('/m/a')
     expect(fetchTree).toHaveBeenCalledTimes(1)
     await last.remember('/ai', () => true)
     expect(await last.restore()).toBe('/m/a')

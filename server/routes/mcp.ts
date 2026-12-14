@@ -39,6 +39,7 @@ export default defineEventHandler(async (event) => {
   const client = new URL(claims.cid).host
   const server = buildMcpServer({
     store: await useMemoStore(),
+    issuer,
     notify: (memo) => sync?.notify(memo),
     notifyRemoved: (id) => sync?.notifyRemoved(id),
     log: (message) => console.info(message),

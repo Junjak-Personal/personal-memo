@@ -5,6 +5,8 @@ import { MemoError } from './errors'
 import { writeAtomic } from './fsx'
 import { insideRoot } from './paths'
 
+type NavigationMemo = Pick<MemoMeta, 'id' | 'unreadable'>
+
 export const NAVIGATION_FILE = '.navigation.json'
 const MAX_FILE_BYTES = 1_000_000
 
@@ -25,7 +27,7 @@ export function parseNavigationInput(raw: unknown) {
 export class MemoNavigationStore {
   private queue: Promise<unknown> = Promise.resolve()
 
-  constructor(readonly root: string, private readonly memos: () => Promise<readonly MemoMeta[]>) {}
+  constructor(readonly root: string, private readonly memos: () => Promise<readonly NavigationMemo[]>) {}
 
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
     const result = this.queue.then(fn, fn)
@@ -65,7 +67,7 @@ export class MemoNavigationStore {
     }
   }
 
-  private filter(state: MemoNavigationState, memos: readonly MemoMeta[]): MemoNavigationState {
+  private filter(state: MemoNavigationState, memos: readonly NavigationMemo[]): MemoNavigationState {
     const available = new Set(memos.filter((memo) => !memo.unreadable).map((memo) => memo.id))
     return { recent: state.recent.filter((id) => available.has(id)), favorites: state.favorites.filter((id) => available.has(id)) }
   }
@@ -134,7 +136,7 @@ export class MemoNavigationStore {
     })
   }
 
-  private requireMemo(id: string, memos: readonly MemoMeta[]) {
+  private requireMemo(id: string, memos: readonly NavigationMemo[]) {
     if (!memos.some((memo) => memo.id === id && !memo.unreadable)) throw new MemoError('not_found', '열 수 있는 메모가 아닙니다')
   }
 }

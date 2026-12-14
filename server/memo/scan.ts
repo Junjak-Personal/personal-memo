@@ -65,9 +65,16 @@ export class MemoIndex {
   constructor(private readonly root: string) { this.publication = new FolderPublicIndex(root) }
 
   async rescan() {
-    await this.publication.rescan()
-    await this.sync(this.root, this.active)
+    await this.rescanActive()
     await this.sync(join(this.root, TRASH_DIR), this.trash)
+  }
+
+  async rescanActive() {
+    await Promise.all([this.publication.rescan(), this.rescanIds()])
+  }
+
+  async rescanIds() {
+    await this.sync(this.root, this.active)
     this.rebuildIds()
   }
 

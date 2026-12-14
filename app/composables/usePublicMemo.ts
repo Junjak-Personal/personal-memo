@@ -23,6 +23,16 @@ export function usePublicMemo() {
     return `${window.location.origin}/ext/${encodeURIComponent(publicId)}`
   }
 
+  async function copyMemoAddress(id: string) {
+    const url = new URL(memoPath(id), window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(url)
+      toast.add({ title: '메모 링크를 복사했습니다' })
+    } catch {
+      toast.add({ color: 'error', title: '메모 링크를 복사하지 못했습니다', description: url })
+    }
+  }
+
   async function copyLink(id: string) {
     try {
       await navigator.clipboard.writeText(publicUrl(id))
@@ -61,5 +71,5 @@ export function usePublicMemo() {
     }
   }
 
-  return { pending, isPublic, isInherited, publicUrl, copyLink, setPublic }
+  return { pending, isPublic, isInherited, publicUrl, copyMemoAddress, copyLink, setPublic }
 }

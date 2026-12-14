@@ -40,7 +40,7 @@ export function searchResultMenu(memo: MemoMeta, state: State, actions: Actions)
     open,
     [
       { label: state.favorite ? '즐겨찾기 해제' : '즐겨찾기에 추가', icon: state.favorite ? 'i-material-symbols-star' : 'i-material-symbols-star-outline', disabled: readonly || state.favoritePending, testId: 'sidebar-search-favorite', onSelect: actions.favorite },
-      { label: '메모 주소 복사', icon: 'i-material-symbols-link', testId: 'sidebar-search-copy', onSelect: actions.copy },
+      { label: '메모 링크 복사', icon: 'i-material-symbols-link', testId: 'sidebar-search-copy', onSelect: actions.copy },
     ],
     todo,
     [{ label: '폴더 이동', icon: 'i-material-symbols-drive-file-move-outline', disabled: busy, testId: 'sidebar-search-move', onSelect: actions.move }],

@@ -40,9 +40,11 @@ const removing = ref(false)
 const done = computed(() => todo.find(props.memoId())?.done ?? null)
 const isPublic = computed(() => share.isPublic(props.memoId()))
 
+const copyLabel = '메모 링크 복사'
 const items = computed<DropdownMenuItem[][]>(() => [
   [
     { label: navigation.isFavorite(props.memoId()) ? '즐겨찾기 해제' : '즐겨찾기에 추가', icon: navigation.isFavorite(props.memoId()) ? 'i-material-symbols-star' : 'i-material-symbols-star-outline', disabled: navigation.pending.value, onSelect: toggleFavorite },
+    { label: copyLabel, icon: 'i-material-symbols-link', slot: 'copy-link', onSelect: () => void share.copyMemoAddress(props.memoId()) },
     { label: '수정 이력', icon: 'i-material-symbols-history', onSelect: () => void historyDialog.value?.show() },
     ...(props.openSource ? [{ label: 'Markdown 원문 편집', icon: 'i-material-symbols-code', onSelect: () => void props.openSource?.() }] : []),
     { label: '템플릿으로 저장', icon: 'i-material-symbols-note-stack-add-outline', onSelect: () => saveTemplateDialog.value?.show() },
@@ -111,6 +113,9 @@ async function remove() {
   <slot />
 
   <UDropdownMenu v-if="!hideMenu" :items="items" :content="{ align: 'end' }">
+    <template #copy-link-label>
+      <span data-testid="memo-actions-copy-link">{{ copyLabel }}</span>
+    </template>
     <UTooltip text="메모 메뉴">
       <UButton icon="i-material-symbols-more-horiz" color="neutral" variant="ghost" class="size-11 shrink-0 justify-center lg:size-8" aria-label="메모 메뉴" data-testid="memo-actions-button" />
     </UTooltip>

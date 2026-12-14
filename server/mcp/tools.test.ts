@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -21,7 +21,7 @@ beforeEach(async () => {
   await mkdir(join(root, 'memos'))
   store = new MemoStore(join(root, 'memos'))
   await store.init()
-  const server = buildMcpServer({ store, notify, notifyRemoved, log, client: 'claude.ai', createImageUpload })
+  const server = buildMcpServer({ store, issuer: 'https://memo.test', notify, notifyRemoved, log, client: 'claude.ai', createImageUpload })
   const [a, b] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'test', version: '1' })
   await Promise.all([server.connect(a), client.connect(b)])
@@ -82,6 +82,20 @@ describe('MCP 도구', () => {
     expect(file).toContain('## 안건')
     expect(notify).toHaveBeenCalledTimes(1)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('[mcp] create_memo'))
+  })
+
+  it('내부 링크로 바로 읽고 반환된 ID와 버전으로 수정한다', async () => {
+    const { id } = (await call('create_memo', { title: '노트' })).data
+    const read = await call('read_memo', { id: `https://memo.test/m/${id}` })
+    expect(read.data.id).toBe(id)
+    expect((await call('update_memo', { id, version: read.data.version, content: '수정' })).isError).toBe(false)
+    for (const link of [`https://other.test/m/${id}`, `https://memo.test/ext/${id}`, '/m/%FF']) {
+      expect((await call('read_memo', { id: link })).isError).toBe(true)
+    }
+    await mkdir(join(root, 'memos', '자료'))
+    await writeFile(join(root, 'memos', '자료', 'A #1.md'), '본문')
+    const pathId = 'p:자료/A #1.md'
+    expect((await call('read_memo', { id: '/m/' + encodeURIComponent(pathId) })).data.id).toBe(pathId)
   })
 
   it('잘못된 날짜는 거절된다', async () => {

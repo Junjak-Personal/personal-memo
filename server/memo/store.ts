@@ -155,9 +155,17 @@ export class MemoStore {
 
   // ── 읽기 ────────────────────────────────────────────────────────────
 
+  // 최근 목록과 즐겨찾기 검증에는 공개 설정, 폴더 정렬, 휴지통이 필요 없다.
+  navigationMemos() {
+    return this.exclusive(async () => {
+      await this.index.rescanIds()
+      return [...this.index.active.values()].map(entry => ({ id: this.index.idOf(entry), unreadable: entry.unreadable }))
+    })
+  }
+
   tree(): Promise<TreeResponse> {
     return this.exclusive(async () => {
-      await this.index.rescan()
+      await this.index.rescanActive()
       const memos = [...this.index.active.values()].map((e) => this.index.meta(e))
       memos.sort((a, b) => a.path.localeCompare(b.path, 'ko'))
       const folders = await this.folderTree(this.root, '')
@@ -186,7 +194,7 @@ export class MemoStore {
   /** 메모 열기 — 인덱스가 아니라 파일에서 직접 읽는다. 열린 내용은 항상 최신이다 */
   get(id: string): Promise<Memo> {
     return this.exclusive(async () => {
-      await this.index.rescan()
+      await this.index.rescanActive()
       return this.read(this.requirePath(id))
     })
   }
@@ -194,17 +202,28 @@ export class MemoStore {
   /** 백링크는 인증된 활성 원문에서만 계산한다. 휴지통·읽기 불가 문서의 메타를 내보내지 않는다. */
   backlinks(id: string): Promise<MemoMeta[]> {
     return this.exclusive(async () => {
-      await this.index.rescan()
+      await this.index.rescanActive()
       const target = this.index.active.get(this.requirePath(id))!
       if (target.unreadable) throw new MemoError('unreadable', '읽을 수 없는 메모의 연결은 열 수 없습니다')
       return this.backlinksOf(target)
     })
   }
 
+  // sync/refresh는 원문이 바뀌면 새 IndexEntry를 만든다. 이전 결과는 해당 객체와 함께 해제된다.
+  private readonly links = new WeakMap<IndexEntry, Set<string>>()
+
+  private linksOf(entry: IndexEntry) {
+    const cached = this.links.get(entry)
+    if (cached) return cached
+    const ids = extractMemoLinkIds(entry.body)
+    this.links.set(entry, ids)
+    return ids
+  }
+
   private backlinksOf(target: IndexEntry) {
     const id = this.index.idOf(target)
     return [...this.index.active.values()]
-      .filter(entry => !entry.unreadable && entry !== target && extractMemoLinkIds(entry.body).has(id))
+      .filter(entry => !entry.unreadable && entry !== target && this.linksOf(entry).has(id))
       .map(entry => this.index.meta(entry))
       .sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? '') || a.title.localeCompare(b.title, 'ko') || a.path.localeCompare(b.path, 'ko'))
   }

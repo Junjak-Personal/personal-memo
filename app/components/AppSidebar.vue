@@ -25,6 +25,7 @@ const router = useRouter()
 const nuxtApp = useNuxtApp()
 const { clear: clearSession } = useUserSession()
 const toast = useToast()
+const { copyMemoAddress } = usePublicMemo()
 
 const { tree, error: treeError, ensure, refresh, setFolderOrder } = useMemoTree()
 const { moveToTrash, notifyMoved } = useMemoTrashActions()
@@ -62,7 +63,8 @@ const currentId = computed(() => (typeof route.params.id === 'string' ? route.pa
 /** 그리는 트리 — 대기 중인 옮기기·이름 바꾸기까지 얹은 것 (useStructureQueue) */
 const view = queue.view
 const searchResults = computed(() => currentSearchResults(results.value ?? [], view.value?.memos ?? null))
-const currentFolder = computed(() => view.value?.memos.find((m) => m.id === currentId.value)?.folder ?? '')
+const memoById = computed(() => new Map(view.value?.memos.map(memo => [memo.id, memo])))
+const currentFolder = computed(() => memoById.value.get(currentId.value ?? '')?.folder ?? '')
 const items = computed(() => (view.value ? toItems(view.value.folders, view.value.memos, '') : []))
 const selected = computed(() => findItem(items.value, currentId.value))
 /** 안 끝난 할 일 수 — 「할 일」 옆에 보인다 */
@@ -454,10 +456,11 @@ async function copyFolderPublicLink(id: string) {
 
 function rowMenu(item: TreeItem): SidebarMenuItem[][] {
   if (item.kind === 'folder') return folderMenu(item)
-  const memo = view.value?.memos.find((m) => m.id === item.value)
+  const memo = memoById.value.get(String(item.value))
   if (!memo) return []
   return [
     [
+      { label: '메모 링크 복사', icon: 'i-material-symbols-link', testId: 'sidebar-memo-copy-link', onSelect: () => void copyMemoAddress(memo.id) },
       { label: '여기에 새 메모', icon: 'i-material-symbols-note-add-outline', disabled: creating.value, testId: 'sidebar-memo-create-memo', children: creationItems(memo.folder, showTemplates) },
       { label: '다른 폴더로 옮기기', icon: 'i-material-symbols-drive-file-move-outline', disabled: removingMemo.value !== null, testId: 'sidebar-memo-move-memo', onSelect: () => (movingMemo.value = memo) },
     ],
@@ -483,16 +486,6 @@ function searchMenu(memo: SearchHit) {
 
 async function favoriteSearchMemo(id: string) {
   if (!(await navigation.toggleFavorite(id))) toast.add({ color: 'error', title: navigation.error.value ?? '즐겨찾기를 저장하지 못했습니다' })
-}
-
-async function copyMemoAddress(id: string) {
-  const url = new URL(memoPath(id), window.location.origin).href
-  try {
-    await navigator.clipboard.writeText(url)
-    toast.add({ title: '메모 주소를 복사했습니다' })
-  } catch {
-    toast.add({ color: 'error', title: '주소를 복사하지 못했습니다', description: url })
-  }
 }
 
 async function showTemplates(folder = '') {

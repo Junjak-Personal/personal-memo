@@ -20,6 +20,7 @@ import { UPLOAD_MAX_PIXELS } from './uploads'
 
 export interface McpDeps {
   store: MemoStore
+  issuer?: string
   /** 메모를 만들거나 고친 뒤 — 구글 캘린더 대조 */
   notify?: (memo: MemoMeta) => void
   notifyRemoved?: (id: string) => void
@@ -32,6 +33,7 @@ export interface McpDeps {
 }
 
 const INSTRUCTIONS = `개인 마크다운 메모 앱이다. 메모는 폴더 안의 .md 파일이고 제목·날짜·태그·할 일 상태를 따로 가진다.
+- 사용자가 이 앱의 /m/ 메모 링크를 주면 검색 없이 read_memo의 id에 링크를 그대로 넣고, 이후 작업에는 응답의 id를 쓴다.
 - 고치기 전에 read_memo 로 읽고 그때 받은 version 을 update_memo 에 넘긴다. 그 사이 바뀌었으면 거절되니 다시 읽고 고친다.
 - 본문은 CommonMark + GFM 마크다운(목록은 "- ", 체크리스트 "- [ ]", 표). 제목은 본문에 다시 쓰지 않는다.
 - 편집 가능한 다이어그램은 read_memo 에서 받은 version 과 도형·연결 목록을 insert_diagram 에 넘겨 메모의 첫 블록으로 넣는다.
@@ -73,6 +75,18 @@ function brief(m: MemoMeta) {
     ...(m.done === null ? {} : { priority: m.priority }),
     updated: m.updated,
   }
+}
+
+// 전달된 URL은 내부 ID로만 해석한다. 링크를 요청하거나 외부 공개 주소를 따라가지 않는다.
+function readMemoId(value: string, issuer?: string) {
+  if (value.startsWith('p:')) return value
+  const path = issuer && value.startsWith(issuer + '/') ? value.slice(issuer.length) : value
+  if (!path.startsWith('/m/')) return value
+  const match = /^\/m\/([^/?#]+)$/.exec(path)
+  if (match) {
+    try { return decodeURIComponent(match[1]!) } catch { /* 손상된 링크 */ }
+  }
+  throw new MemoError('bad_request', '메모 링크를 확인하세요')
 }
 
 export function buildMcpServer(deps: McpDeps) {
@@ -121,13 +135,13 @@ export function buildMcpServer(deps: McpDeps) {
     'read_memo',
     {
       title: '메모 읽기',
-      description: '본문(마크다운)과 메타. 고칠 때 넘길 version 이 들어 있다.',
-      inputSchema: { id: z.string().min(1) },
+      description: '메모 ID 또는 이 앱에서 복사한 메모 링크로 본문과 메타를 읽는다. 수정에는 반환된 id와 version을 쓴다.',
+      inputSchema: { id: z.string().min(1).describe('메모 ID 또는 메모 링크 전체 (/m/...)') },
       annotations: { readOnlyHint: true },
     },
     ({ id }) =>
       run(async () => {
-        const memo = await store.get(id)
+        const memo = await store.get(readMemoId(id, deps.issuer))
         return json({ ...brief(memo), path: memo.path, created: memo.created, version: memo.version, content: memo.content })
       }),
   )

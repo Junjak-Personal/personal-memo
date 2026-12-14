@@ -22,6 +22,8 @@ export function useLastScreen() {
       raw = localStorage.getItem(LAST_SCREEN_KEY)
       path = readScreen(raw, scope)
     } catch { return null }
+    // 목록 검증을 기다리는 동안 편집기 코드만 받는다. 본문은 검증 후 문서를 열 때 읽는다.
+    if (path?.startsWith('/m/')) void preloadRouteComponents(path).catch(() => {})
     if (!path || !(await available(path)) || screenScope(session.value) !== scope) {
       // 이전 검증을 기다리는 사이 새 로그인·새 화면이 기록한 주소는 지우지 않는다.
       if (screenScope(session.value) === scope) {

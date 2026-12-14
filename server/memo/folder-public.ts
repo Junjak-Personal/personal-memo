@@ -80,30 +80,37 @@ export class FolderPublicIndex {
   private async walk(path: string, parent: FolderPublication | null) {
     let entries
     try { entries = await readdir(await insideRoot(this.root, path), { withFileTypes: true }) } catch { return }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.') || entry.name === ASSETS_DIR) continue
-      const child = joinRel(path, entry.name)
-      let metadata = await readMetadata(this.root, child)
-      if (metadata.state === 'valid' && this.duplicateIds.has(metadata.id)) metadata = { state: 'invalid' }
-      const direct = metadata.state === 'valid' && metadata.public
-      // 권한 파일이 손상됐으면 이 하위 트리의 상속도 중단한다. 독립 공개된 손자 폴더는 다시 시작할 수 있다.
-      const publicInherited = parent?.public === true && metadata.state !== 'invalid'
-      const scopeId = direct && metadata.state === 'valid' ? metadata.id : publicInherited ? parent!.scopeId : null
-      const scopePath = direct ? child : publicInherited ? parent!.scopePath : null
-      const folder = {
-        path: child,
-        name: basename(child),
-        id: metadata.state === 'valid' ? metadata.id : scopeId && scopePath ? opaquePublicId('folder', scopeId, child.slice(scopePath.length + 1)) : '',
-        direct,
-        inherited: publicInherited,
-        public: direct || publicInherited,
-        metadata: metadata.state !== 'missing',
-        metadataId: metadata.state === 'valid' ? metadata.id : null,
-        scopeId,
-        scopePath,
+    const children = entries
+      .filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith('.') && entry.name !== ASSETS_DIR)
+      .map(entry => joinRel(path, entry.name))
+    // 형제 폴더의 권한 파일만 제한된 수로 함께 읽고 상속과 중복 ID 판정 순서는 유지한다.
+    for (let i = 0; i < children.length; i += 8) {
+      const batch = await Promise.all(children.slice(i, i + 8).map(async child => ({
+        child, result: await readMetadata(this.root, child),
+      })))
+      for (const { child, result } of batch) {
+        let metadata = result
+        if (metadata.state === 'valid' && this.duplicateIds.has(metadata.id)) metadata = { state: 'invalid' }
+        const direct = metadata.state === 'valid' && metadata.public
+        // 권한 파일이 손상됐으면 이 하위 트리의 상속도 중단한다. 독립 공개된 손자 폴더는 다시 시작할 수 있다.
+        const publicInherited = parent?.public === true && metadata.state !== 'invalid'
+        const scopeId = direct && metadata.state === 'valid' ? metadata.id : publicInherited ? parent!.scopeId : null
+        const scopePath = direct ? child : publicInherited ? parent!.scopePath : null
+        const folder = {
+          path: child,
+          name: basename(child),
+          id: metadata.state === 'valid' ? metadata.id : scopeId && scopePath ? opaquePublicId('folder', scopeId, child.slice(scopePath.length + 1)) : '',
+          direct,
+          inherited: publicInherited,
+          public: direct || publicInherited,
+          metadata: metadata.state !== 'missing',
+          metadataId: metadata.state === 'valid' ? metadata.id : null,
+          scopeId,
+          scopePath,
+        }
+        this.folders.set(child, folder)
+        await this.walk(child, folder)
       }
-      this.folders.set(child, folder)
-      await this.walk(child, folder)
     }
   }
 

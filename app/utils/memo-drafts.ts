@@ -80,21 +80,125 @@ export function removeDraft(id: string, store = storage()) {
   }
 }
 
-/** 늦은 저장 응답이 다른 탭이나 더 최근 입력의 보관 수정을 지우지 못하게 한다. */
-export function removeSavedDraft(saved: MemoDraft, store = storage()) {
-  const current = readDraft(saved.id, store)
-  if (current && JSON.stringify(current) === JSON.stringify(saved)) removeDraft(saved.id, store)
+export const MEMO_DRAFTS_EVENT = 'memo-drafts-changed'
+
+export type MemoDraftMeta = Pick<MemoDraft, 'id' | 'source' | 'review' | 'conflict'> & Pick<MemoDraft['input'], 'title'>
+
+export type MemoDraftChangeDetail =
+  | { kind: 'upsert'; draft: MemoDraftMeta }
+  | { kind: 'remove'; id: string }
+  | { kind: 'sync' }
+
+export function toDraftMeta(draft: MemoDraft): MemoDraftMeta {
+  return {
+    id: draft.id,
+    title: draft.input.title,
+    source: draft.source,
+    review: draft.review,
+    conflict: draft.conflict,
+  }
 }
 
-export function markDraftConflict(requested: MemoDraft, store = storage()) {
+export function dispatchDraftChange(detail: MemoDraftChangeDetail) {
+  if (typeof window === 'undefined') return
+  if (typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent<MemoDraftChangeDetail>(MEMO_DRAFTS_EVENT, { detail }))
+  } else {
+    window.dispatchEvent(new Event(MEMO_DRAFTS_EVENT))
+  }
+}
+
+export function notifyDraftUpserted(draft: MemoDraft) {
+  dispatchDraftChange({ kind: 'upsert', draft: toDraftMeta(draft) })
+}
+
+export function notifyDraftRemoved(id: string) {
+  dispatchDraftChange({ kind: 'remove', id })
+}
+
+export function isDraftChangeDetail(value: unknown): value is MemoDraftChangeDetail {
+  if (typeof value !== 'object' || value === null) return false
+  const detail = value as Record<string, unknown>
+  if (detail.kind === 'sync') return true
+  if (detail.kind === 'remove') return typeof detail.id === 'string'
+  if (detail.kind === 'upsert') {
+    const draft = detail.draft as Record<string, unknown> | undefined
+    return typeof draft === 'object' && draft !== null && typeof draft.id === 'string' && typeof draft.title === 'string'
+  }
+  return false
+}
+
+export interface DraftMetaSnapshot {
+  pendingDrafts: number
+  conflicts: number
+  pendingItems: MemoDraftMeta[]
+}
+
+/**
+ * 초안 변경 이벤트마다 localStorage 전체를 순회·파싱하지 않도록 메모리 맵으로 단일 항목을 증분 갱신한다.
+ * 최초 로드나 다른 탭의 storage 이벤트처럼 전체 정합성이 필요한 시점에만 listDrafts() 로 재동기화한다.
+ */
+export function createDraftMetaStore(readAll: () => MemoDraft[] = listDrafts) {
+  const entries = new Map<string, MemoDraftMeta>()
+  let hydrated = false
+
+  function snapshot(): DraftMetaSnapshot {
+    const pendingItems = [...entries.values()]
+    let conflicts = 0
+    for (const item of pendingItems) {
+      if (item.conflict) conflicts++
+    }
+    return {
+      pendingDrafts: pendingItems.length,
+      conflicts,
+      pendingItems,
+    }
+  }
+
+  function sync(): DraftMetaSnapshot {
+    entries.clear()
+    for (const draft of readAll()) {
+      entries.set(draft.id, toDraftMeta(draft))
+    }
+    hydrated = true
+    return snapshot()
+  }
+
+  function apply(detail: MemoDraftChangeDetail): DraftMetaSnapshot {
+    if (detail.kind === 'sync' || !hydrated) return sync()
+    if (detail.kind === 'upsert') {
+      entries.set(detail.draft.id, detail.draft)
+      return snapshot()
+    }
+    entries.delete(detail.id)
+    return snapshot()
+  }
+
+  return {
+    sync,
+    apply,
+    isHydrated: () => hydrated,
+  }
+}
+
+/** 늦은 저장 응답이 다른 탭이나 더 최근 입력의 보관 수정을 지우지 못하게 한다. */
+export function removeSavedDraft(saved: MemoDraft, store = storage()): boolean {
+  const current = readDraft(saved.id, store)
+  if (!current || JSON.stringify(current) !== JSON.stringify(saved)) return false
+  removeDraft(saved.id, store)
+  return true
+}
+
+export function markDraftConflict(requested: MemoDraft, store = storage()): MemoDraft | null {
   const current = readDraft(requested.id, store)
-  if (current && JSON.stringify(current) === JSON.stringify(requested)) writeDraft({ ...current, conflict: true }, store)
+  if (!current || JSON.stringify(current) !== JSON.stringify(requested)) return null
+  const updated: MemoDraft = { ...current, conflict: true }
+  return writeDraft(updated, store) ? updated : null
 }
 
 /** 내용은 보내지 않고 다른 탭에 재조회 계기만 알린다. */
 export function notifyMemoSaved(store = storage()) {
   try { store?.setItem('memo-saved-at', String(Date.now())) } catch { /* 저장 자체는 이미 성공했다 */ }
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('memo-drafts-changed'))
 }
 
 export function listDrafts(store = storage()): MemoDraft[] {

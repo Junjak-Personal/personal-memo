@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PublicTreeResponse } from '#shared/types/memo'
-import { disablePublicMemoLinks, preventPublicMemoLink, publicMemoHref } from './public-memo-links'
+import { disablePublicMemoLinks, hasRelevantPublicMutation, preventPublicMemoLink, publicMemoHref } from './public-memo-links'
 
 class Anchor {
   attributes: Map<string, string>
@@ -157,4 +157,21 @@ it('첨부 주소는 공개 메모 본문에서 링크와 포커스를 제거한
   expect(anchor.getAttribute('href')).toBeNull()
   expect(anchor.getAttribute('tabindex')).toBeNull()
   expect(anchor.getAttribute('aria-disabled')).toBe('true')
+})
+
+it('Excalidraw·ECharts 임베드 컨테이너 내부 mutation 은 무시하고 본문 mutation 만 반영한다', () => {
+  class FakeDomElement {
+    constructor(private inEmbed: boolean) {}
+    closest(selector: string) {
+      return this.inEmbed && selector.includes('memo-drawing') ? this : null
+    }
+  }
+  vi.stubGlobal('Element', FakeDomElement)
+  const insideDrawing = new FakeDomElement(true) as unknown as Node
+  const insideChartText = { parentElement: new FakeDomElement(true) } as unknown as Node
+  const bodyParagraph = new FakeDomElement(false) as unknown as Node
+
+  expect(hasRelevantPublicMutation([{ target: insideDrawing }, { target: insideChartText }])).toBe(false)
+  expect(hasRelevantPublicMutation([{ target: insideDrawing }, { target: bodyParagraph }])).toBe(true)
+  vi.unstubAllGlobals()
 })

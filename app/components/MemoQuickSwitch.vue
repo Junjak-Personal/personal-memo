@@ -2,12 +2,12 @@
 import type { MemoMeta, SearchHit } from '#shared/types/memo'
 import { isNavigationFailure } from 'vue-router'
 import { screenScope } from '~/utils/last-screen'
-import { createMemoQuickSearch, quickSelection, quickSwitchKey, type MemoQuickSearchState } from '~/utils/memo-navigation'
+import { createMemoQuickSearch, quickSelection, quickSwitchKey, shouldRefreshQuickSwitchTree, type MemoQuickSearchState } from '~/utils/memo-navigation'
 
 interface Row { memo: MemoMeta; group: string; snippet?: string }
 
 const navigation = useMemoNavigation()
-const { refresh: refreshTree, error: treeError } = useMemoTree()
+const { tree, refresh: refreshTree, error: treeError, refreshedAt: treeRefreshedAt } = useMemoTree()
 const { session } = useUserSession()
 const route = useRoute()
 const visible = ref(false)
@@ -87,11 +87,17 @@ function onInput(value: string | number) {
   }
 }
 
-async function refreshNavigation() {
+async function refreshNavigation(forceTree = false) {
   const token = ++refreshSequence
   const scope = screenScope(session.value)
   refreshing.value = true
-  try { await Promise.all([refreshTree(), navigation.refresh()]) } catch { /* 기존 error 상태와 재시도를 사용한다. */ }
+  const needTree = forceTree || shouldRefreshQuickSwitchTree({
+    hasTree: tree.value !== null && !treeError.value,
+    refreshedAt: treeRefreshedAt.value,
+  })
+  try {
+    await (needTree ? Promise.all([refreshTree(), navigation.refresh()]) : navigation.refresh())
+  } catch { /* 기존 error 상태와 재시도를 사용한다. */ }
   finally { if (token === refreshSequence && scope === screenScope(session.value) && visible.value) refreshing.value = false }
 }
 
@@ -140,7 +146,7 @@ function retry() {
   openError.value = null
   cancelDebounce()
   if (query.value.trim()) void search.search(query.value)
-  else void refreshNavigation()
+  else void refreshNavigation(true)
 }
 
 onMounted(() => window.addEventListener('keydown', onShortcut, { capture: true }))

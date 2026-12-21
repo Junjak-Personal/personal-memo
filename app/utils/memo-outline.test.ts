@@ -2,8 +2,9 @@ import { Schema } from '@tiptap/pm/model'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { history, undo } from '@tiptap/pm/history'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
+import { DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { collectMemoOutline, memoOutlineKey, memoOutlinePlugin, memoOutlineTransaction } from './memo-outline'
 
 const schema = new Schema({ nodes: {
@@ -132,5 +133,32 @@ describe('문서 목차와 표시 전용 제목 접기', () => {
     const event = { key: 'f', ctrlKey: true, metaKey: false, altKey: false, isComposing: false } as KeyboardEvent
     expect(plugin.props.handleDOMEvents!.keydown!.call(plugin, view, event)).toBe(false)
     expect(outline(s).collapsed.size).toBe(0)
+  })
+
+  it('docChanged 도 outline action 도 없으면 이전 state 를 그대로 반환한다', () => {
+    const initial = state(h(1, '제목'), p('본문'))
+    const prev = outline(initial)
+    const moved = initial.apply(initial.tr.setSelection(TextSelection.create(initial.doc, 2)))
+    expect(outline(moved)).toBe(prev)
+
+    const metaOnly = initial.apply(initial.tr.setMeta('other-plugin', true))
+    expect(outline(metaOnly)).toBe(prev)
+
+    // 접힌 제목이 있어도 접힌 범위 밖으로의 선택 이동이면 이전 state 를 그대로 유지한다
+    const folded = fold(state(h(1, '제목'), p('본문'), h(1, '다음'), p('보임')), 0)
+    const foldedState = outline(folded)
+    const nextHeading = foldedState.entries[1]!
+    const movedOutside = folded.apply(folded.tr.setSelection(TextSelection.create(folded.doc, nextHeading.pos + 1)))
+    expect(outline(movedOutside)).toBe(foldedState)
+  })
+
+  it('접힌 제목이 없으면 문서 수정 시 doc.descendants 순회 없이 DecorationSet.empty 를 반환한다', () => {
+    const initial = state(h(1, '제목'), p('본문'))
+    const tr = initial.tr.insertText(' 추가', initial.doc.content.size - 1)
+    const descendantsSpy = vi.spyOn(tr.doc, 'descendants')
+    const next = initial.apply(tr)
+    expect(outline(next).collapsed.size).toBe(0)
+    expect(outline(next).decorations).toBe(DecorationSet.empty)
+    expect(descendantsSpy).not.toHaveBeenCalled()
   })
 })

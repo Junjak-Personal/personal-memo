@@ -13,7 +13,8 @@
  */
 import type { Memo, MemoInput } from '#shared/types/memo'
 import { canonicalHtmlTables } from '~/utils/canonical-table-html'
-import { isNetworkError, markDraftConflict, type MemoDraft, notifyMemoSaved, readDraft, removeSavedDraft, writeDraft } from '~/utils/memo-drafts'
+import { isNetworkError, markDraftConflict, type MemoDraft, notifyDraftRemoved, notifyDraftUpserted, notifyMemoSaved, readDraft, removeSavedDraft, writeDraft } from '~/utils/memo-drafts'
+import { defaultMemoRawFetcher, memoEtags } from '~/utils/memo-refresh'
 
 export type SaveState =
   | { status: 'saved' }
@@ -26,6 +27,8 @@ export type SaveState =
   | { status: 'format' }
 
 const DELAY_MS = 1000
+/** 키입력마다 동기 localStorage.setItem·JSON.stringify 가 돌지 않도록 초안 보관을 400ms 디바운스한다 */
+export const DRAFT_DEBOUNCE_MS = 400
 /** 오프라인일 때 다시 보내 보는 간격 — online 이벤트를 놓쳐도 이걸로 맞춘다 */
 const OFFLINE_RETRY_MS = 30_000
 const REQUEST_TIMEOUT_MS = 15_000
@@ -78,12 +81,46 @@ export function canonicalMarkdown(markdown: string) {
   return normalized.join('\n')
 }
 
+/**
+ * 매 키입력마다 current 와 value 를 2회씩 정규화하지 않도록 직전 2개 입력의 정규화 결과를 캐싱한다.
+ * value === current 면 정규화 자체를 건너뛰고 즉시 false 를 반환한다.
+ */
+export function createMarkdownComparator(normalize: (markdown: string) => string = canonicalMarkdown) {
+  let slotARaw: string | null = null
+  let slotACanonical = ''
+  let slotBRaw: string | null = null
+  let slotBCanonical = ''
+
+  function cachedCanonical(markdown: string): string {
+    if (slotARaw === markdown) return slotACanonical
+    if (slotBRaw === markdown) return slotBCanonical
+    const result = normalize(markdown)
+    slotBRaw = slotARaw
+    slotBCanonical = slotACanonical
+    slotARaw = markdown
+    slotACanonical = result
+    return result
+  }
+
+  return function shouldSave(value: string, current: string, initialBaseline: string | null): boolean {
+    if (value === current) return false
+    const currentCanonical = cachedCanonical(current)
+    const valueCanonical = cachedCanonical(value)
+    if (valueCanonical === currentCanonical) return false
+    // 최초 에디터 왕복 정규화만 무시한다. 이후 원문으로 되돌리는 undo는 다시 저장해야 한다.
+    if (initialBaseline !== null && valueCanonical === cachedCanonical(initialBaseline)) return false
+    return true
+  }
+}
+
+const defaultMarkdownComparator = createMarkdownComparator()
+
 export function shouldSaveMarkdown(value: string, current: string, initialBaseline: string | null): boolean {
-  const canonical = canonicalMarkdown(value)
-  if (canonical === canonicalMarkdown(current)) return false
-  // 최초 에디터 왕복 정규화만 무시한다. 이후 원문으로 되돌리는 undo는 다시 저장해야 한다.
-  if (initialBaseline !== null && canonical === canonicalMarkdown(initialBaseline)) return false
-  return true
+  return defaultMarkdownComparator(value, current, initialBaseline)
+}
+
+interface PreserveDraftOptions {
+  immediate?: boolean
 }
 
 interface Options {
@@ -105,6 +142,8 @@ export function useMemoAutosave(options: Options) {
   let version = options.memo.version
   let last = options.memo
   let timer: ReturnType<typeof setTimeout> | null = null
+  let draftTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingDraftPatch: Partial<MemoInput> | null = null
   let inflight: Promise<boolean> | null = null
   let editRevision = 0
   let disposed = false
@@ -119,6 +158,28 @@ export function useMemoAutosave(options: Options) {
     timer = null
   }
 
+  function clearDraftTimer() {
+    if (draftTimer) clearTimeout(draftTimer)
+    draftTimer = null
+  }
+
+  function writeDraftNow(patch: Partial<MemoInput> = {}) {
+    clearDraftTimer()
+    pendingDraftPatch = null
+    if (paused) return draftStored.value
+    const draft: MemoDraft = {
+      id,
+      baseVersion: version,
+      input: { ...options.read(), ...patch },
+      savedAt: new Date().toISOString(),
+      ...(state.value.status === 'conflict' ? { conflict: true } : {}),
+      ...(!formatChecked ? { review: state.value.status === 'format' ? 'format' as const : 'pending' as const } : {}),
+    }
+    draftStored.value = writeDraft(draft)
+    if (draftStored.value) notifyDraftUpserted(draft)
+    return draftStored.value
+  }
+
   /** 화면이 고칠 때마다 부른다 */
   function changed() {
     editRevision++
@@ -130,25 +191,40 @@ export function useMemoAutosave(options: Options) {
     timer = setTimeout(() => void save(), DELAY_MS)
   }
 
-  function preserveDraft(patch: Partial<MemoInput> = {}) {
+  function preserveDraft(patch: Partial<MemoInput> = {}, opts: PreserveDraftOptions = {}) {
     if (paused) return draftStored.value
-    const draft: MemoDraft = { id, baseVersion: version, input: { ...options.read(), ...patch }, savedAt: new Date().toISOString(), ...(state.value.status === 'conflict' ? { conflict: true } : {}), ...(!formatChecked ? { review: state.value.status === 'format' ? 'format' as const : 'pending' as const } : {}) }
-    draftStored.value = writeDraft(draft)
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('memo-drafts-changed'))
+    if (opts.immediate) return writeDraftNow(patch)
+    pendingDraftPatch = pendingDraftPatch ? { ...pendingDraftPatch, ...patch } : { ...patch }
+    clearDraftTimer()
+    draftTimer = setTimeout(() => {
+      const nextPatch = pendingDraftPatch ?? {}
+      writeDraftNow(nextPatch)
+    }, DRAFT_DEBOUNCE_MS)
     return draftStored.value
+  }
+
+  /** 대기 중인 디바운스 초안이 있으면 즉시 동기 기록한다 */
+  function flushDraft(patch?: Partial<MemoInput>) {
+    if (paused) return draftStored.value
+    if (!draftTimer && !patch) return draftStored.value
+    const merged = pendingDraftPatch || patch ? { ...pendingDraftPatch, ...patch } : {}
+    return writeDraftNow(merged)
   }
 
   function save(baseVersion = version): Promise<boolean> {
     clearTimer()
     if (paused) return Promise.resolve(state.value.status === 'saved')
-    if (inflight) return inflight
+    if (inflight) {
+      flushDraft()
+      return inflight
+    }
     const run = async () => {
       if (!formatChecked) {
         const original = options.memo.content
         const roundTrip = options.normalize(original)
         if (canonicalMarkdown(roundTrip) !== canonicalMarkdown(original) && !options.formatEquivalent?.(original, roundTrip)) {
           state.value = { status: 'format' }
-          preserveDraft()
+          writeDraftNow()
           return false
         }
         formatChecked = true
@@ -169,9 +245,12 @@ export function useMemoAutosave(options: Options) {
 
   async function request(baseVersion: string, requestedRevision: number) {
     state.value = { status: 'saving' }
+    clearDraftTimer()
+    pendingDraftPatch = null
     const draft: MemoDraft = { id, baseVersion, input: options.read(), savedAt: new Date().toISOString() }
     // 보내기 전에 보관한다 — 응답을 기다리는 사이에 앱이 꺼져도 남도록
     draftStored.value = writeDraft(draft)
+    if (draftStored.value) notifyDraftUpserted(draft)
     try {
       const saved = await $fetch<Memo>(`/api/memos/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -179,13 +258,14 @@ export function useMemoAutosave(options: Options) {
         timeout: REQUEST_TIMEOUT_MS,
       })
       const previous = last
-      removeSavedDraft(draft)
+      if (removeSavedDraft(draft)) notifyDraftRemoved(draft.id)
+      memoEtags.onSaved(saved.id, previous.id)
       id = saved.id
       version = saved.version
       last = saved
       stopRetry()
       state.value = editRevision !== requestedRevision ? { status: 'dirty' } : { status: 'saved' }
-      if (editRevision !== requestedRevision) preserveDraft()
+      if (editRevision !== requestedRevision) writeDraftNow()
       notifyMemoSaved()
       if (!disposed) options.onSaved(saved, previous)
       return true
@@ -195,7 +275,10 @@ export function useMemoAutosave(options: Options) {
         // 사람이 고를 때까지 보관함이 대신 저장하지 않게 표시한다
         state.value = { status: 'conflict', version: data.version }
         const stored = readDraft(id)
-        if (stored && !stored.source && stored.baseVersion === baseVersion && JSON.stringify(stored.input) === JSON.stringify(options.read())) markDraftConflict(stored)
+        if (stored && !stored.source && stored.baseVersion === baseVersion && JSON.stringify(stored.input) === JSON.stringify(options.read())) {
+          const conflicted = markDraftConflict(stored)
+          if (conflicted) notifyDraftUpserted(conflicted)
+        }
       } else if (isNetworkError(e)) {
         state.value = { status: 'offline' }
         if (!disposed) waitForConnection()
@@ -226,6 +309,7 @@ export function useMemoAutosave(options: Options) {
 
   /** 나가기·숨김·이동·삭제 전에 — 고친 게 남아 있으면 지금 저장한다 */
   async function flush() {
+    flushDraft()
     if (inflight) return inflight
     if (state.value.status === 'saved') return true
     if (busy.value) return false
@@ -234,11 +318,13 @@ export function useMemoAutosave(options: Options) {
 
   /** 충돌 — 서버의 내용으로 되돌린다. 화면은 돌려받은 메모로 입력칸을 다시 채운다. 보관해 둔 수정은 버린다 */
   async function reload() {
+    clearDraftTimer()
+    pendingDraftPatch = null
     const requestedRevision = editRevision
     const stored = readDraft(id)
-    const fresh = await $fetch<Memo>(`/api/memos/${encodeURIComponent(id)}`, { timeout: REQUEST_TIMEOUT_MS })
+    const fresh = await memoEtags.fetchFull(id, defaultMemoRawFetcher(), REQUEST_TIMEOUT_MS)
     if (editRevision !== requestedRevision) throw new Error('불러오는 동안 입력이 바뀌었습니다. 다시 시도하세요.')
-    if (stored) removeSavedDraft(stored)
+    if (stored && removeSavedDraft(stored)) notifyDraftRemoved(stored.id)
     version = fresh.version
     last = fresh
     state.value = { status: 'saved' }
@@ -265,6 +351,7 @@ export function useMemoAutosave(options: Options) {
     disposed = true
     clearTimer()
     stopRetry()
+    if (draftTimer) flushDraft()
   })
 
   /** 이 기기에 보관된, 아직 서버에 없는 수정 (열 때 되살리기 판단용) */
@@ -272,8 +359,8 @@ export function useMemoAutosave(options: Options) {
     return readDraft(id)
   }
 
-  function pause() { paused = true; clearTimer(); stopRetry() }
+  function pause() { paused = true; clearTimer(); clearDraftTimer(); pendingDraftPatch = null; stopRetry() }
   function resume() { paused = false; if (!disposed && state.value.status === 'offline') waitForConnection() }
 
-  return { state, draftStored, changed, save, flush, reload, overwrite, acceptFormat, pendingDraft, preserveDraft, pause, resume, currentId: () => id, currentVersion: () => version }
+  return { state, draftStored, changed, save, flush, reload, overwrite, acceptFormat, pendingDraft, preserveDraft, flushDraft, pause, resume, currentId: () => id, currentVersion: () => version }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createMemoRefresh } from './memo-refresh'
-import type { MemoRefreshState } from './memo-refresh'
+import type { Memo } from '#shared/types/memo'
+import { checkActiveMemoRefresh, createMemoEtagStore, createMemoRefresh } from './memo-refresh'
+import type { MemoRawFetcher, MemoRefreshState } from './memo-refresh'
 
 function deferred() {
   let resolve!: (value: boolean) => void
@@ -66,5 +67,144 @@ describe('화면 새로고침과 복귀 동기화', () => {
     expect(f.state.refreshedAt).toBeNull()
     expect(await f.refresh(true)).toBe(true)
     expect(f.state.status).toBe('idle')
+  })
+})
+
+function sampleMemo(patch: Partial<Memo> = {}): Memo {
+  return {
+    id: 'm-etag',
+    path: '메모.md',
+    folder: '',
+    title: '메모',
+    content: '본문',
+    version: 'v1',
+    created: null,
+    updated: null,
+    date: null,
+    dateEnd: null,
+    tags: [],
+    done: null,
+    priority: 'medium',
+    public: false,
+    unreadable: false,
+    ...patch,
+  }
+}
+
+function headersOf(entries: Record<string, string> = {}) {
+  const lower = new Map(Object.entries(entries).map(([k, v]) => [k.toLowerCase(), v]))
+  return { get: (name: string) => lower.get(name.toLowerCase()) ?? null }
+}
+
+describe('ETag 조건부 리프레시와 editRevision 가드', () => {
+  it('초기 로드에서 ETag 를 저장하고 리프레시 요청에 If-None-Match 를 실어 304 면 즉시 종료한다', async () => {
+    const etags = createMemoEtagStore()
+    const rawFetch = vi.fn<MemoRawFetcher>()
+      .mockResolvedValueOnce({ status: 200, headers: headersOf({ etag: '"v1-abc"' }), _data: sampleMemo() })
+      .mockResolvedValueOnce({ status: 304, headers: headersOf({ etag: '"v1-abc"' }) })
+
+    const loaded = await etags.fetchFull('m-etag', rawFetch)
+    expect(loaded.version).toBe('v1')
+    expect(etags.get('m-etag')).toBe('"v1-abc"')
+
+    const checked = await checkActiveMemoRefresh({
+      id: 'm-etag',
+      version: 'v1',
+      folder: '',
+      getEditRevision: () => 0,
+      isStillValid: () => true,
+      etags,
+      rawFetch,
+    })
+    expect(checked).toEqual({ kind: 'not-modified' })
+    expect(rawFetch.mock.calls[1]?.[1]?.headers).toEqual({ 'If-None-Match': '"v1-abc"' })
+  })
+
+  it('서버가 etag 헤더를 보내지 않는 구버전(main) 200 응답에서도 호환 동작한다', async () => {
+    const etags = createMemoEtagStore()
+    const rawFetch = vi.fn<MemoRawFetcher>()
+      .mockResolvedValueOnce({ status: 200, headers: headersOf(), _data: sampleMemo() })
+      .mockResolvedValueOnce({ status: 200, headers: headersOf(), _data: sampleMemo() })
+
+    await etags.fetchFull('m-etag', rawFetch)
+    expect(etags.get('m-etag')).toBeNull()
+
+    const checked = await checkActiveMemoRefresh({
+      id: 'm-etag',
+      version: 'v1',
+      folder: '',
+      getEditRevision: () => 0,
+      isStillValid: () => true,
+      etags,
+      rawFetch,
+    })
+    expect(checked).toEqual({ kind: 'unchanged' })
+    expect(rawFetch.mock.calls[1]?.[1]?.headers).toBeUndefined()
+  })
+
+  it('원격 변경 감지 시 로드된 버전의 ETag 를 덮지 않아 수동 새로고침에서도 200 으로 새 내용을 받는다', async () => {
+    const etags = createMemoEtagStore()
+    const v2 = sampleMemo({ version: 'v2', content: '원격 수정' })
+    const rawFetch = vi.fn<MemoRawFetcher>()
+      .mockResolvedValueOnce({ status: 200, headers: headersOf({ etag: '"v1-aaa"' }), _data: sampleMemo() })
+      .mockResolvedValueOnce({ status: 200, headers: headersOf({ etag: '"v2-bbb"' }), _data: v2 })
+      .mockResolvedValueOnce({ status: 200, headers: headersOf({ etag: '"v2-bbb"' }), _data: v2 })
+
+    await etags.fetchFull('m-etag', rawFetch)
+    const bg = await checkActiveMemoRefresh({
+      id: 'm-etag',
+      version: 'v1',
+      folder: '',
+      getEditRevision: () => 0,
+      isStillValid: () => true,
+      etags,
+      rawFetch,
+    })
+    expect(bg).toEqual({ kind: 'changed', memo: v2 })
+    // 아직 화면에 v2 를 반영하지 않았으므로 ETag 는 v1 상태로 유지된다
+    expect(etags.get('m-etag')).toBe('"v1-aaa"')
+
+    const manual = await checkActiveMemoRefresh({
+      id: 'm-etag',
+      version: 'v1',
+      folder: '',
+      getEditRevision: () => 0,
+      isStillValid: () => true,
+      etags,
+      rawFetch,
+    })
+    expect(manual).toEqual({ kind: 'changed', memo: v2 })
+    expect(rawFetch.mock.calls[2]?.[1]?.headers).toEqual({ 'If-None-Match': '"v1-aaa"' })
+  })
+
+  it('저장 성공 및 이름 변경 시 기존 ETag 를 무효화하고 요청 중 editRevision 이 증가하면 stale 을 반환한다', async () => {
+    const etags = createMemoEtagStore()
+    etags.set('p:old.md', '"v1-old"')
+    etags.onSaved('01NEWID', 'p:old.md')
+    expect(etags.get('p:old.md')).toBeNull()
+    expect(etags.get('01NEWID')).toBeNull()
+
+    etags.onSaved('01NEWID', undefined, '"v2-new"')
+    expect(etags.get('01NEWID')).toBe('"v2-new"')
+
+    let editRevision = 3
+    let resolveFetch!: (value: { status: number; headers: { get: (k: string) => string | null } }) => void
+    const rawFetch = vi.fn<MemoRawFetcher>(() => new Promise((resolve) => { resolveFetch = resolve }))
+    const checking = checkActiveMemoRefresh({
+      id: '01NEWID',
+      version: 'v2',
+      folder: '',
+      getEditRevision: () => editRevision,
+      isStillValid: (requested) => requested === editRevision,
+      etags,
+      rawFetch,
+    })
+    // 조회 중 사용자가 입력해 editRevision 이 증가한다
+    editRevision++
+    resolveFetch({ status: 304, headers: headersOf({ etag: '"v2-new"' }) })
+    expect(await checking).toEqual({ kind: 'stale' })
+
+    etags.clear()
+    expect(etags.get('01NEWID')).toBeNull()
   })
 })

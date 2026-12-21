@@ -13,12 +13,16 @@ import type { ComponentPublicInstance, VNode } from 'vue'
 import { isNavigationFailure, NavigationFailureType, type RouteLocationNormalized } from 'vue-router'
 import type { FolderNode, MemoMeta, SearchHit } from '#shared/types/memo'
 import { todayKst } from '#shared/utils/memo-date'
-import { applyOrder, byCreatedDesc, byName, EMPTY_ORDER, moveKey, stepKey } from '#shared/utils/order'
-import { compareDoneTodos, compareOpenTodos, isScheduled, TODO_FOLDER } from '#shared/utils/todo'
+import { applyOrder, byName, EMPTY_ORDER, moveKey, stepKey } from '#shared/utils/order'
+import { isScheduled, TODO_FOLDER } from '#shared/utils/todo'
 import { currentSearchResults, searchResultMenu } from '~/utils/search-result-menu'
+import { groupMemosByFolder, isHiddenTodoMemo, pointReference, resolveLazyMenuItems, sortFolderMemos, type VirtualAnchor } from '~/utils/sidebar-tree'
 import type { Dragged, OrderSlot, RowTarget } from '~/composables/useTreeDragDrop'
 
 type SidebarMenuItem = DropdownMenuItem & { testId: string }
+type ActiveRowMenu =
+  | { kind: 'tree'; key: string; item: TreeItem; source: 'context' | 'button'; anchor: HTMLElement | VirtualAnchor; align: 'start' | 'end' }
+  | { kind: 'search'; key: string; hit: SearchHit; source: 'context' | 'button'; anchor: HTMLElement | VirtualAnchor; align: 'start' | 'end' }
 
 const route = useRoute()
 const router = useRouter()
@@ -64,9 +68,32 @@ const currentId = computed(() => (typeof route.params.id === 'string' ? route.pa
 const view = queue.view
 const searchResults = computed(() => currentSearchResults(results.value ?? [], view.value?.memos ?? null))
 const memoById = computed(() => new Map(view.value?.memos.map(memo => [memo.id, memo])))
+const memosByFolder = computed(() => groupMemosByFolder(view.value?.memos ?? []))
+const expandedSet = computed(() => new Set(expanded.value))
 const currentFolder = computed(() => memoById.value.get(currentId.value ?? '')?.folder ?? '')
-const items = computed(() => (view.value ? toItems(view.value.folders, view.value.memos, '') : []))
+const items = computed(() => (view.value ? toItems(view.value.folders, memosByFolder.value, '') : []))
 const selected = computed(() => findItem(items.value, currentId.value))
+const activeRowMenu = shallowRef<ActiveRowMenu | null>(null)
+const activeRowMenuItems = computed<SidebarMenuItem[][]>(() =>
+  resolveLazyMenuItems(activeRowMenu.value, (target) => {
+    if (target.kind === 'search') {
+      const currentHit = searchResults.value.find(hit => hit.id === target.key) ?? target.hit
+      return searchMenu(currentHit)
+    }
+    const currentItem = findItem(items.value, target.key) ?? target.item
+    return rowMenu(currentItem)
+  }),
+)
+const activeRowMenuContent = computed(() => {
+  const target = activeRowMenu.value
+  if (!target) return { align: 'start' as const }
+  return {
+    align: target.align,
+    side: 'bottom' as const,
+    sideOffset: target.source === 'context' ? 0 : 8,
+    reference: target.anchor,
+  }
+})
 /** 안 끝난 할 일 수 — 「할 일」 옆에 보인다 */
 const openTodos = computed(() => view.value?.memos.filter((m) => m.done === false).length ?? 0)
 /** 오늘(KST) — 앱을 켜 둔 채 날이 바뀌면 다시 앱으로 돌아올 때 고친다 (onVisibility) */
@@ -116,8 +143,10 @@ const moreActive = computed(() => moreMenu.some((item) => item.to && route.path.
 
 /** 터치 화면에서는 끌기를 켜지 않는다 — 스크롤과 다투고 iOS 웹뷰에서 믿을 수 없다 */
 const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+const LONG_PRESS_MS = 700
 // 길게 누른 손가락을 뗄 때 생기는 click 으로 메모가 열리거나 폴더가 접히지 않게 한다.
 let pressedMenuRow: string | null = null
+let longPressTimer: ReturnType<typeof setTimeout> | null = null
 /** 목록 스크롤 위치 — 폰에서는 닫을 때 목록이 통째로 사라졌다가 열 때 맨 위부터 다시 그려진다. 열 때 되돌린다 */
 let sidebarScrollTop = 0
 let sidebarScrollBody: HTMLElement | null = null
@@ -198,6 +227,8 @@ watch(expanded, (keys) => writeExpanded(keys))
 
 onBeforeUnmount(() => {
   searchSequence++
+  cancelLongPress()
+  closeRowMenu()
   document.removeEventListener('visibilitychange', onVisibility)
   sidebarOpen.value = false
   for (const remove of removeMenuHooks) remove()
@@ -277,7 +308,7 @@ function memoItem(memo: MemoMeta, index: number, count: number): TreeItem {
 }
 
 /** 폴더 먼저, 그다음 메모 — 각각 저장된 순서대로, 순서에 없는 것(새것)은 맨 위 (설계문서 §3.6) */
-function toItems(folders: FolderNode[], memos: MemoMeta[], parent: string): TreeItem[] {
+function toItems(folders: FolderNode[], grouped: Map<string, MemoMeta[]>, parent: string): TreeItem[] {
   const ordered = sortedFolders(folders, parent)
   const movable = ordered.filter((f) => !isPinned(f.path))
   const subfolders: TreeItem[] = ordered.map((folder) => ({
@@ -292,9 +323,9 @@ function toItems(folders: FolderNode[], memos: MemoMeta[], parent: string): Tree
     first: movable[0] === folder,
     last: movable.at(-1) === folder,
     icon: folder.path === TODO_FOLDER ? 'i-material-symbols-folder-check-outline' : 'i-material-symbols-folder-outline',
-    children: toItems(folder.children, memos, folder.path),
+    children: toItems(folder.children, grouped, folder.path),
   }))
-  const own = shownMemos(memos, parent)
+  const own = shownMemos(grouped, parent)
   return [...subfolders, ...own.map((memo, i) => memoItem(memo, i, own.length))]
 }
 
@@ -316,29 +347,12 @@ function sortedFolders(folders: FolderNode[], parent: string) {
  * 폴더 안 메모 전부, 순서대로 (숨긴 것 포함).
  * 「할 일」 폴더는 「할 일」 화면과 같은 날짜·중요도순이고 손으로 정하는 순서가 없다 (2026-10-22). 숨긴 끝낸 할 일은 뒤에.
  */
-function sortedMemos(memos: MemoMeta[], folder: string) {
-  if (folder === TODO_FOLDER) {
-    const own = memos.filter((m) => m.folder === folder)
-    return [...own.filter((m) => m.done !== true).sort(compareOpenTodos), ...own.filter((m) => m.done === true).sort(compareDoneTodos)]
-  }
-  return applyOrder(
-    memos.filter((m) => m.folder === folder),
-    orderOf(folder).memos,
-    (m) => m.id,
-    byCreatedDesc,
-  )
+function sortedMemos(folderMemos: readonly MemoMeta[], folder: string) {
+  return sortFolderMemos(folderMemos, folder, orderOf(folder))
 }
 
-/**
- * 「할 일」 폴더 안의 끝낸 할 일은 숨긴다 — 폴더 메뉴의 「완료 목록 보기」(/todo/done)에서 본다.
- * 할 일은 「할 일」 폴더에만 있다 (2026-10-22) — 폴더 밖 메모를 끌어 넣으면 할 일, 끌어 내면 일반 메모가 된다.
- */
-function isHidden(memo: MemoMeta) {
-  return memo.folder === TODO_FOLDER && memo.done === true
-}
-
-function shownMemos(memos: MemoMeta[], folder: string) {
-  return sortedMemos(memos, folder).filter((m) => !isHidden(m))
+function shownMemos(grouped: Map<string, MemoMeta[]>, folder: string) {
+  return sortedMemos(grouped.get(folder) ?? [], folder).filter((m) => !isHiddenTodoMemo(m))
 }
 
 function childFolders(folders: FolderNode[], parent: string): FolderNode[] {
@@ -356,7 +370,7 @@ function childFolders(folders: FolderNode[], parent: string): FolderNode[] {
  */
 async function reorderMemos(folder: string, change: (keys: string[]) => string[]) {
   if (!(await queue.apply())) return
-  await setFolderOrder(folder, { memos: change(sortedMemos(view.value?.memos ?? [], folder).map((m) => m.id)) })
+  await setFolderOrder(folder, { memos: change(sortedMemos(memosByFolder.value.get(folder) ?? [], folder).map((m) => m.id)) })
 }
 
 /** 하위 폴더 순서 — 이름으로 적는다. 고정된 「할 일」 은 빼고 */
@@ -525,12 +539,96 @@ async function removeMemo(id: string) {
   }
 }
 
-function onContextOpen(item: TreeItem, open: boolean) {
-  if (open) pressedMenuRow = String(item.value)
+function cancelLongPress() {
+  if (longPressTimer) clearTimeout(longPressTimer)
+  longPressTimer = null
 }
 
-function suppressPressClick(event: MouseEvent, item: TreeItem) {
-  if (pressedMenuRow !== String(item.value)) return
+function closeRowMenu() {
+  activeRowMenu.value = null
+}
+
+function onSharedRowMenuOpen(open: boolean) {
+  if (!open) closeRowMenu()
+}
+
+function openTreeContextAt(x: number, y: number, item: TreeItem, fallbackEl?: EventTarget | null) {
+  cancelLongPress()
+  const key = String(item.value)
+  pressedMenuRow = key
+  const anchor = x === 0 && y === 0 && fallbackEl instanceof HTMLElement ? fallbackEl : pointReference(x, y)
+  activeRowMenu.value = {
+    kind: 'tree',
+    key,
+    item,
+    source: 'context',
+    anchor,
+    align: 'start',
+  }
+}
+
+function openTreeButtonMenu(event: MouseEvent, item: TreeItem) {
+  cancelLongPress()
+  const key = String(item.value)
+  if (activeRowMenu.value?.kind === 'tree' && activeRowMenu.value.key === key && activeRowMenu.value.source === 'button') {
+    closeRowMenu()
+    return
+  }
+  const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : pointReference(event.clientX, event.clientY)
+  activeRowMenu.value = {
+    kind: 'tree',
+    key,
+    item,
+    source: 'button',
+    anchor,
+    align: 'start',
+  }
+}
+
+function openSearchContextAt(x: number, y: number, hit: SearchHit, fallbackEl?: EventTarget | null) {
+  cancelLongPress()
+  pressedMenuRow = hit.id
+  const anchor = x === 0 && y === 0 && fallbackEl instanceof HTMLElement ? fallbackEl : pointReference(x, y)
+  activeRowMenu.value = {
+    kind: 'search',
+    key: hit.id,
+    hit,
+    source: 'context',
+    anchor,
+    align: 'start',
+  }
+}
+
+function openSearchButtonMenu(event: MouseEvent, hit: SearchHit) {
+  cancelLongPress()
+  if (activeRowMenu.value?.kind === 'search' && activeRowMenu.value.key === hit.id && activeRowMenu.value.source === 'button') {
+    closeRowMenu()
+    return
+  }
+  const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : pointReference(event.clientX, event.clientY)
+  activeRowMenu.value = {
+    kind: 'search',
+    key: hit.id,
+    hit,
+    source: 'button',
+    anchor,
+    align: 'end',
+  }
+}
+
+function startRowLongPress(event: PointerEvent, open: (x: number, y: number) => void) {
+  pressedMenuRow = null
+  cancelLongPress()
+  if (event.pointerType === 'mouse' || event.defaultPrevented) return
+  const { clientX, clientY } = event
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null
+    open(clientX, clientY)
+  }, LONG_PRESS_MS)
+}
+
+function suppressPressClick(event: MouseEvent, key: string) {
+  if (pressedMenuRow !== key) return
   pressedMenuRow = null
   event.preventDefault()
   event.stopPropagation()
@@ -558,6 +656,7 @@ async function applySearch() {
   const sequence = ++searchSequence
   const query = searchInput.value.trim()
   appliedQuery.value = query
+  closeRowMenu()
   if (!query) {
     results.value = null
     searching.value = false
@@ -567,9 +666,9 @@ async function applySearch() {
   try {
     const hits = await $fetch<SearchHit[]>('/api/search', { query: { q: query } })
     if (sequence !== searchSequence) return
-    // 외부 도구가 수정한 이름·폴더도 메뉴의 현재 상태와 맞춘다.
-    await refresh()
-    if (sequence === searchSequence) results.value = hits
+    results.value = hits
+    // 외부 도구가 수정한 이름·폴더도 결과 표시를 막지 않는 비차단 새로고침으로 맞춘다.
+    void refresh().catch(() => {})
   } catch (e) {
     if (sequence === searchSequence) toast.add({ color: 'error', title: apiMessage(e, '검색하지 못했습니다') })
   } finally {
@@ -579,6 +678,7 @@ async function applySearch() {
 
 function resetSearch() {
   searchSequence++
+  closeRowMenu()
   searching.value = false
   searchInput.value = ''
   appliedQuery.value = ''
@@ -724,44 +824,39 @@ async function logout() {
 
     <div v-if="results" class="flex flex-col gap-1" :aria-busy="searching" data-testid="sidebar-search-results">
       <p class="px-1 text-xs text-muted">「{{ appliedQuery }}」 {{ searchResults.length }}건</p>
-      <UContextMenu
+      <div
         v-for="hit in searchResults"
         :key="hit.id"
-        :items="searchMenu(hit)"
-        :ui="{ item: 'min-h-11 lg:min-h-0' }"
-        @update:open="onContextOpen({ value: hit.id }, $event)"
+        class="group relative select-none rounded-md hover:bg-elevated [-webkit-touch-callout:none]"
+        :class="hit.id === currentId && 'bg-elevated'"
+        data-testid="sidebar-search-result"
+        @contextmenu.prevent="openSearchContextAt($event.clientX, $event.clientY, hit, $event.currentTarget)"
+        @pointerdown="startRowLongPress($event, (x, y) => openSearchContextAt(x, y, hit))"
+        @pointermove="cancelLongPress"
+        @pointerup="cancelLongPress"
+        @pointercancel="cancelLongPress"
       >
-        <div class="group relative select-none rounded-md hover:bg-elevated [-webkit-touch-callout:none]" :class="hit.id === currentId && 'bg-elevated'" data-testid="sidebar-search-result">
-          <NuxtLink
-            :to="memoPath(hit.id)"
-            class="block min-h-11 rounded-md px-2 py-1.5 pe-11"
-            @pointerdown="pressedMenuRow = null"
-            @click.capture="suppressPressClick($event, { value: hit.id })"
-          >
-            <p class="truncate text-sm font-medium">{{ hit.title || '제목 없음' }}</p>
-            <p class="truncate text-xs text-muted">{{ hit.snippet }}</p>
-            <p v-if="hit.tags.length" class="truncate text-xs text-dimmed">{{ hit.tags.map((t) => `#${t}`).join(' ') }}</p>
-          </NuxtLink>
-          <UDropdownMenu :items="searchMenu(hit)" :content="{ align: 'end' }" :ui="{ item: 'min-h-11 lg:min-h-0' }" @update:open="onContextOpen({ value: hit.id }, $event)">
-            <UButton
-              icon="i-material-symbols-more-horiz"
-              color="neutral"
-              variant="ghost"
-              :aria-label="`${hit.title || '제목 없음'} 메모 메뉴`"
-              class="absolute end-0 top-0 size-11 justify-center lg:end-1 lg:top-1 lg:size-8 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 data-[state=open]:opacity-100"
-              data-testid="sidebar-search-menu"
-              @pointerdown.stop
-              @click.stop
-            />
-            <template #item-label="{ item: menuItem }">
-              <span :data-testid="menuItem.testId">{{ menuItem.label }}</span>
-            </template>
-          </UDropdownMenu>
-        </div>
-        <template #item-label="{ item: menuItem }">
-          <span :data-testid="menuItem.testId">{{ menuItem.label }}</span>
-        </template>
-      </UContextMenu>
+        <NuxtLink
+          :to="memoPath(hit.id)"
+          class="block min-h-11 rounded-md px-2 py-1.5 pe-11"
+          @click.capture="suppressPressClick($event, hit.id)"
+        >
+          <p class="truncate text-sm font-medium">{{ hit.title || '제목 없음' }}</p>
+          <p class="truncate text-xs text-muted">{{ hit.snippet }}</p>
+          <p v-if="hit.tags.length" class="truncate text-xs text-dimmed">{{ hit.tags.map((t) => `#${t}`).join(' ') }}</p>
+        </NuxtLink>
+        <UButton
+          icon="i-material-symbols-more-horiz"
+          color="neutral"
+          variant="ghost"
+          :aria-label="`${hit.title || '제목 없음'} 메모 메뉴`"
+          :data-state="activeRowMenu?.kind === 'search' && activeRowMenu.key === hit.id && activeRowMenu.source === 'button' ? 'open' : 'closed'"
+          class="absolute end-0 top-0 size-11 justify-center lg:end-1 lg:top-1 lg:size-8 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 data-[state=open]:opacity-100"
+          data-testid="sidebar-search-menu"
+          @pointerdown.stop
+          @click.stop="openSearchButtonMenu($event, hit)"
+        />
+      </div>
       <p v-if="!searchResults.length && !searching" class="px-1 py-4 text-center text-sm text-muted">찾은 메모가 없습니다</p>
     </div>
 
@@ -784,68 +879,60 @@ async function logout() {
         -->
         <template #item="{ item, handleToggle }">
           <!-- 기존 메뉴의 길게 누르기: 움직이거나 손을 떼면 대기를 취소해서 목록 스크롤을 막지 않는다. -->
-          <UContextMenu
-            :items="rowMenu(item)"
-            :ui="{ item: 'min-h-11 lg:min-h-0' }"
-            @update:open="onContextOpen(item, $event)"
+          <MemoTreeRow
+            :item="item"
+            :expanded="expandedSet.has(String(item.value))"
+            toggle-test-id="sidebar-folder-toggle"
+            class="select-none [-webkit-touch-callout:none]"
+            :class="[item.kind === 'folder' && dnd.over.value === item.path && 'bg-primary/10 ring-1 ring-primary', slotClass(item)]"
+            :draggable="!coarsePointer"
+            :data-testid="item.kind === 'folder' ? 'sidebar-folder-row' : 'sidebar-memo-row'"
+            @contextmenu.prevent="openTreeContextAt($event.clientX, $event.clientY, item, $event.currentTarget)"
+            @pointerdown="startRowLongPress($event, (x, y) => openTreeContextAt(x, y, item))"
+            @pointermove="cancelLongPress"
+            @pointerup="cancelLongPress"
+            @pointercancel="cancelLongPress"
+            @click.capture="suppressPressClick($event, String(item.value))"
+            @dragstart="dnd.start($event, dragged(item))"
+            @dragend="dnd.end"
+            @dragenter="dnd.overRow($event, rowTarget(item))"
+            @dragover="dnd.overRow($event, rowTarget(item))"
+            @dragleave="dnd.leaveRow(rowTarget(item))"
+            @drop="dnd.dropRow($event, rowTarget(item))"
+            @toggle="handleToggle"
           >
-            <MemoTreeRow
-              :item="item"
-              :expanded="expanded.includes(String(item.value))"
-              toggle-test-id="sidebar-folder-toggle"
-              :class="[item.kind === 'folder' && dnd.over.value === item.path && 'bg-primary/10 ring-1 ring-primary', slotClass(item)]"
-              :draggable="!coarsePointer"
-              :data-testid="item.kind === 'folder' ? 'sidebar-folder-row' : 'sidebar-memo-row'"
-              @pointerdown="pressedMenuRow = null"
-              @click.capture="suppressPressClick($event, item)"
-              @dragstart="dnd.start($event, dragged(item))"
-              @dragend="dnd.end"
-              @dragenter="dnd.overRow($event, rowTarget(item))"
-              @dragover="dnd.overRow($event, rowTarget(item))"
-              @dragleave="dnd.leaveRow(rowTarget(item))"
-              @drop="dnd.dropRow($event, rowTarget(item))"
-              @toggle="handleToggle"
-            >
-              <template #leading>
-                <!-- 할 일이면 아이콘 자리에 체크박스. 누름이 줄까지 올라가면 메모가 열리므로 여기서 멈춘다 -->
-                <span v-if="item.kind === 'memo' && item.done !== null" class="flex size-5 shrink-0 items-center justify-center" @click.stop>
-                  <UCheckbox
-                    :model-value="item.done === true"
-                    :disabled="todo.pending.value.includes(String(item.value))"
-                    :aria-label="item.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
-                    data-testid="sidebar-todo-check"
-                    @update:model-value="todo.setDone(String(item.value), item.done !== true)"
-                  />
-                </span>
-                <UIcon v-else :name="String(item.icon)" class="size-5 shrink-0" />
-              </template>
-              <template #after-label>
-                <!-- 외부 공개 중인 메모 — 무엇이 열려 있는지 트리에서 바로 보이게 -->
-                <UIcon v-if="item.public" name="i-material-symbols-public" class="size-4 shrink-0 text-primary" :aria-label="item.publicInherited ? '상위 폴더에서 공개 중' : '외부 공개 중'" :data-testid="item.kind === 'folder' ? 'sidebar-folder-public' : 'sidebar-memo-public'" />
-              </template>
-              <template #actions>
-                <UDropdownMenu :items="rowMenu(item)" :content="{ align: 'start' }">
-                  <UButton
-                    icon="i-material-symbols-more-horiz"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    :aria-label="item.kind === 'folder' ? '폴더 메뉴' : '메모 메뉴'"
-                    class="hidden opacity-60 hover:opacity-100 lg:inline-flex"
-                    :data-testid="item.kind === 'folder' ? 'sidebar-folder-menu' : 'sidebar-memo-menu'"
-                    @pointerdown.stop
-                    @click.stop
-                  />
-                  <template #item-label="{ item: menuItem }">
-                    <span :data-testid="menuItem.testId">{{ menuItem.label }}</span>
-                  </template>
-                </UDropdownMenu>
-              </template>
-            </MemoTreeRow>
-            <template #item-label="{ item: menuItem }">
-              <span :data-testid="menuItem.testId">{{ menuItem.label }}</span>
+            <template #leading>
+              <!-- 할 일이면 아이콘 자리에 체크박스. 누름이 줄까지 올라가면 메모가 열리므로 여기서 멈춘다 -->
+              <span v-if="item.kind === 'memo' && item.done !== null" class="flex size-5 shrink-0 items-center justify-center" @click.stop>
+                <UCheckbox
+                  :model-value="item.done === true"
+                  :disabled="todo.pending.value.includes(String(item.value))"
+                  :aria-label="item.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
+                  data-testid="sidebar-todo-check"
+                  @update:model-value="todo.setDone(String(item.value), item.done !== true)"
+                />
+              </span>
+              <UIcon v-else :name="String(item.icon)" class="size-5 shrink-0" />
             </template>
-          </UContextMenu>
+            <template #after-label>
+              <!-- 외부 공개 중인 메모 — 무엇이 열려 있는지 트리에서 바로 보이게 -->
+              <UIcon v-if="item.public" name="i-material-symbols-public" class="size-4 shrink-0 text-primary" :aria-label="item.publicInherited ? '상위 폴더에서 공개 중' : '외부 공개 중'" :data-testid="item.kind === 'folder' ? 'sidebar-folder-public' : 'sidebar-memo-public'" />
+            </template>
+            <template #actions>
+              <UButton
+                icon="i-material-symbols-more-horiz"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :aria-label="item.kind === 'folder' ? '폴더 메뉴' : '메모 메뉴'"
+                :data-state="activeRowMenu?.kind === 'tree' && activeRowMenu.key === String(item.value) && activeRowMenu.source === 'button' ? 'open' : 'closed'"
+                class="hidden opacity-60 hover:opacity-100 data-[state=open]:opacity-100 lg:inline-flex"
+                :data-testid="item.kind === 'folder' ? 'sidebar-folder-menu' : 'sidebar-memo-menu'"
+                @pointerdown.stop
+                @click.stop="openTreeButtonMenu($event, item)"
+              />
+            </template>
+          </MemoTreeRow>
         </template>
       </MemoTree>
 
@@ -924,6 +1011,19 @@ async function logout() {
       </div>
     </template>
   </UDashboardSidebar>
+
+  <!-- 행마다 UContextMenu + UDropdownMenu 를 중복 마운트하지 않고 열릴 때만 대상 행 항목을 계산한다 -->
+  <UDropdownMenu
+    :open="activeRowMenu !== null"
+    :items="activeRowMenuItems"
+    :content="activeRowMenuContent"
+    :ui="{ item: 'min-h-11 lg:min-h-0' }"
+    @update:open="onSharedRowMenuOpen"
+  >
+    <template #item-label="{ item: menuItem }">
+      <span :data-testid="menuItem.testId">{{ menuItem.label }}</span>
+    </template>
+  </UDropdownMenu>
 
   <MemoQuickSwitch ref="quickSwitch" />
   <MemoTemplatesDialog ref="templatesDialog" />

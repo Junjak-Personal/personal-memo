@@ -3,6 +3,7 @@ import type { AnyExtension, CommandProps } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import type { ImageOptions } from '@tiptap/extension-image'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
+import type { TaskItemOptions } from '@tiptap/extension-list'
 import Underline from '@tiptap/extension-underline'
 import { lift } from '@tiptap/pm/commands'
 import { Fragment } from '@tiptap/pm/model'
@@ -223,6 +224,32 @@ const MemoListIndentation = Extension.create({
   },
 })
 
+interface MemoTaskItemOptions extends TaskItemOptions {
+  /** 공개 뷰어 등 읽기 전용 화면에서는 체크박스 NodeView 생성 시점에 바로 disabled 처리한다 */
+  readOnlyCheckboxes: boolean
+}
+
+const MemoTaskItem = TaskItem.extend<MemoTaskItemOptions>({
+  addOptions() {
+    return {
+      ...this.parent!(),
+      readOnlyCheckboxes: false,
+    }
+  },
+  addNodeView() {
+    const parent = this.parent?.()
+    if (!parent) return () => ({ dom: document.createElement('li') })
+    return (nodeViewProps) => {
+      const view = parent(nodeViewProps)
+      if (this.options.readOnlyCheckboxes) {
+        const checkbox = view.dom.querySelector<HTMLInputElement>('input[type="checkbox"]')
+        if (checkbox) checkbox.disabled = true
+      }
+      return view
+    }
+  },
+})
+
 /**
  * 메모 본문을 읽고 그리는 확장 — 편집기(MemoDocument)와 외부 공개 화면(/ext)이 같은 것을 쓴다. 둘이 다르면 같은 마크다운이
  * 다르게 보인다. editOnly 는 편집기만 쓰는 것(이미지 올리기 자리표시)이고, 원래 순서대로 이미지 앞에 둔다.
@@ -233,14 +260,16 @@ export function memoExtensions(
   reference: Partial<MemoReferenceOptions> = {},
   drawing = MemoDrawing,
   tasteChart = MemoTasteChart,
+  options: { readOnlyCheckboxes?: boolean } = {},
 ): AnyExtension[] {
   return [
     HtmlUnderline,
     MemoInteractions,
     MemoListIndentation,
     TaskList,
-    TaskItem.configure({
+    MemoTaskItem.configure({
       nested: true,
+      readOnlyCheckboxes: options.readOnlyCheckboxes ?? false,
       a11y: { checkboxLabel: (node, checked) => `${checked ? '완료' : '할 일'}: ${node.textContent || '빈 항목'}` },
     }),
     memoTableKit(),

@@ -9,11 +9,12 @@ import { isRelativeSrc } from '#shared/utils/asset-path'
 import { MemoDrawingWithView } from '~/components/editor/memo-drawing-node-view'
 import { MemoTasteChartWithView } from '~/components/editor/memo-taste-chart-node-view'
 import { memoExtensions } from '~/utils/editor-extensions'
-import { disablePublicMemoLinks, preventPublicMemoLink, publicMemoHref } from '~/utils/public-memo-links'
+import { disablePublicMemoLinks, hasRelevantPublicMutation, IGNORED_PUBLIC_EMBED_SELECTOR, preventPublicMemoLink, publicMemoHref } from '~/utils/public-memo-links'
 
 const props = defineProps<{ memoId: string }>()
 const publicRoot = useTemplateRef<HTMLElement>('publicRoot')
 let linkObserver: MutationObserver | null = null
+let syncFrame: number | null = null
 const { data: publicTree } = useNuxtData<PublicTreeResponse>('ext-navigation')
 const resolvePublicHref = (id: string) => publicMemoHref(publicTree.value, id)
 
@@ -32,7 +33,7 @@ const imageBase = `/api/ext/${encodeURIComponent(props.memoId)}/image?src=`
 const extensions = memoExtensions({
   toDisplay: (src: string) => (isRelativeSrc(src) ? imageBase + encodeURIComponent(src) : src),
   toStored: (src: string) => src,
-}, [], { publicHref: resolvePublicHref }, MemoDrawingWithView, MemoTasteChartWithView)
+}, [], { publicHref: resolvePublicHref }, MemoDrawingWithView, MemoTasteChartWithView, { readOnlyCheckboxes: true })
 
 const updatedLabel = computed(() =>
   memo.value?.updated ? new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(memo.value.updated)) : null,
@@ -42,20 +43,34 @@ function syncPublicContent() {
   const root = publicRoot.value
   if (!root) return
   disablePublicMemoLinks(root, resolvePublicHref)
-  // 공개 본문은 읽기 전용이다. 체크 상태만 표시하고 입력 가능한 컨트롤로 노출하지 않는다.
+  // TaskItem NodeView 에서 기본 disabled 처리하되, 본문 내 잔여 체크박스도 읽기 전용 경계를 유지한다(임베드 내부 제외).
   for (const checkbox of root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
-    if (!checkbox.disabled) checkbox.disabled = true
+    if (!checkbox.disabled && !checkbox.closest(IGNORED_PUBLIC_EMBED_SELECTOR)) checkbox.disabled = true
   }
+}
+
+function scheduleSyncPublicContent() {
+  if (syncFrame !== null) return
+  syncFrame = requestAnimationFrame(() => {
+    syncFrame = null
+    syncPublicContent()
+  })
 }
 
 onMounted(() => {
   const root = publicRoot.value
   if (!root) return
   syncPublicContent()
-  linkObserver = new MutationObserver(syncPublicContent)
+  linkObserver = new MutationObserver((records) => {
+    if (hasRelevantPublicMutation(records)) scheduleSyncPublicContent()
+  })
   linkObserver.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] })
 })
-onBeforeUnmount(() => linkObserver?.disconnect())
+onBeforeUnmount(() => {
+  linkObserver?.disconnect()
+  if (syncFrame !== null) cancelAnimationFrame(syncFrame)
+  syncFrame = null
+})
 // 공개 목록의 지연 조회·새로고침은 본문 편집과 별개이므로 DOM의 링크만 갱신한다.
 watch(publicTree, syncPublicContent, { flush: 'post' })
 

@@ -86,6 +86,21 @@ export function createMemoNavigation(options: Options) {
   return { syncScope, ensure: () => ensure(), refresh: () => ensure(true), recordOpened, toggleFavorite }
 }
 
+export const QUICK_SWITCH_TREE_FRESH_MS = 20_000
+
+/** 최근 갱신된 트리가 이미 있으면 Cmd+K 를 열 때마다 /api/tree 를 중복 호출하지 않는다. */
+export function shouldRefreshQuickSwitchTree(options: {
+  hasTree: boolean
+  refreshedAt: number | null
+  now?: number
+  maxAgeMs?: number
+}): boolean {
+  if (!options.hasTree || options.refreshedAt === null) return true
+  const now = options.now ?? Date.now()
+  const maxAgeMs = options.maxAgeMs ?? QUICK_SWITCH_TREE_FRESH_MS
+  return now - options.refreshedAt >= maxAgeMs
+}
+
 export function quickSwitchKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'repeat'>) {
   return !event.isComposing && !event.repeat && !event.altKey && !event.shiftKey && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'
 }

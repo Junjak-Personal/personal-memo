@@ -85,7 +85,7 @@ export function useTreeDragDrop({ onRelocated, onReorder, pinned }: Options) {
   function enter(event: DragEvent, folder: string) {
     if (!canDrop(folder)) return
     accept(event)
-    over.value = folder
+    if (over.value !== folder) over.value = folder
   }
 
   /** 줄 위에서 — 위·아래 가장자리는 순서, 폴더 줄 가운데는 그 안으로 */
@@ -97,13 +97,17 @@ export function useTreeDragDrop({ onRelocated, onReorder, pinned }: Options) {
     const edge = target.kind === 'folder' ? 0.25 : 0.5
     if (canReorder(target) && (y < edge || y >= 1 - edge)) {
       accept(event)
-      slot.value = { key: keyOf(target), place: y < edge ? 'before' : 'after' }
-      over.value = null
+      const key = keyOf(target)
+      const place = y < edge ? 'before' : 'after'
+      if (slot.value?.key !== key || slot.value.place !== place) {
+        slot.value = { key, place }
+      }
+      if (over.value !== null) over.value = null
       return
     }
-    slot.value = null
+    if (slot.value !== null) slot.value = null
     if (target.kind === 'folder') enter(event, target.path)
-    else over.value = null
+    else if (over.value !== null) over.value = null
   }
 
   function leave(folder: string) {

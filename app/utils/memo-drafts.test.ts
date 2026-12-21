@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { listDrafts, markDraftConflict, type MemoDraft, readDraft, removeDraft, removeSavedDraft, writeDraft } from './memo-drafts'
+import { describe, expect, it, vi } from 'vitest'
+import { createDraftMetaStore, listDrafts, markDraftConflict, type MemoDraft, readDraft, removeDraft, removeSavedDraft, toDraftMeta, writeDraft } from './memo-drafts'
 
 /** localStorage 흉내 */
 class MemoryStorage implements Storage {
@@ -72,5 +72,36 @@ describe('memo-drafts', () => {
     expect(writeDraft(draft('A'), broken)).toBe(false)
     expect(writeDraft(draft('A'), null)).toBe(false)
     expect(listDrafts(null)).toEqual([])
+  })
+
+  it('createDraftMetaStore 는 동일 탭 upsert/remove 에서 localStorage 전체 순회 없이 단일 항목만 증분 갱신한다', () => {
+    const store = new MemoryStorage()
+    writeDraft(draft('A'), store)
+    const readAll = vi.fn(() => listDrafts(store))
+    const metaStore = createDraftMetaStore(readAll)
+
+    const initial = metaStore.sync()
+    expect(readAll).toHaveBeenCalledTimes(1)
+    expect(initial.pendingDrafts).toBe(1)
+    expect(initial.conflicts).toBe(0)
+
+    const updatedB = metaStore.apply({
+      kind: 'upsert',
+      draft: toDraftMeta({ ...draft('B'), conflict: true }),
+    })
+    expect(readAll).toHaveBeenCalledTimes(1)
+    expect(updatedB.pendingDrafts).toBe(2)
+    expect(updatedB.conflicts).toBe(1)
+
+    const afterRemove = metaStore.apply({ kind: 'remove', id: 'A' })
+    expect(readAll).toHaveBeenCalledTimes(1)
+    expect(afterRemove.pendingDrafts).toBe(1)
+    expect(afterRemove.pendingItems.map(item => item.id)).toEqual(['B'])
+
+    // cross-tab storage 이벤트 시에는 sync 로 전체 재동기화한다
+    writeDraft(draft('C'), store)
+    const resynced = metaStore.apply({ kind: 'sync' })
+    expect(readAll).toHaveBeenCalledTimes(2)
+    expect(resynced.pendingItems.map(item => item.id).sort()).toEqual(['A', 'C'])
   })
 })

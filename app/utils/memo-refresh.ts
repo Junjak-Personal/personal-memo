@@ -1,6 +1,133 @@
+import type { Memo } from '#shared/types/memo'
+
 export type MemoRefreshState =
   | { status: 'idle' | 'refreshing' | 'offline'; refreshedAt: number | null }
   | { status: 'error'; refreshedAt: number | null; message: string }
+
+export interface MemoFetchRawResponse<T> {
+  status: number
+  headers: Pick<Headers, 'get'>
+  _data?: T
+}
+
+export type MemoRawFetcher = (
+  url: string,
+  options?: { headers?: Record<string, string>; timeout?: number },
+) => Promise<MemoFetchRawResponse<Memo>>
+
+export type ConditionalMemoResult =
+  | { status: 'not-modified'; etag: string | null }
+  | { status: 'ok'; memo: Memo; etag: string | null }
+
+/**
+ * 메모별 최신 ETag 를 보관해 포커스·주기적 리프레시 요청에 If-None-Match 를 싣는다.
+ * 서버가 아직 etag 를 보내지 않는 환경에서도 200 응답으로 동일하게 동작한다.
+ */
+export function createMemoEtagStore() {
+  const etags = new Map<string, string>()
+
+  function get(id: string): string | null {
+    return etags.get(id) ?? null
+  }
+
+  function set(id: string, etag: string | null | undefined) {
+    if (etag) etags.set(id, etag)
+    else etags.delete(id)
+  }
+
+  function invalidate(id: string) {
+    etags.delete(id)
+  }
+
+  function onSaved(savedId: string, previousId?: string, etag?: string | null) {
+    if (previousId && previousId !== savedId) etags.delete(previousId)
+    if (etag) etags.set(savedId, etag)
+    else etags.delete(savedId)
+  }
+
+  function clear() {
+    etags.clear()
+  }
+
+  async function fetchFull(id: string, rawFetch: MemoRawFetcher, timeout = 15_000): Promise<Memo> {
+    const response = await rawFetch(`/api/memos/${encodeURIComponent(id)}`, { timeout })
+    const memo = response._data
+    if (!memo) throw new Error('메모 응답이 비어 있습니다')
+    const etag = response.headers.get('etag')
+    set(memo.id, etag)
+    if (memo.id !== id) etags.delete(id)
+    return memo
+  }
+
+  async function fetchConditional(id: string, rawFetch: MemoRawFetcher, timeout = 15_000): Promise<ConditionalMemoResult> {
+    const currentEtag = get(id)
+    const response = await rawFetch(`/api/memos/${encodeURIComponent(id)}`, {
+      headers: currentEtag ? { 'If-None-Match': currentEtag } : undefined,
+      timeout,
+    })
+    const nextEtag = response.headers.get('etag')
+    if (response.status === 304) {
+      if (nextEtag) set(id, nextEtag)
+      return { status: 'not-modified', etag: nextEtag ?? currentEtag }
+    }
+    const memo = response._data
+    if (!memo) throw new Error('메모 응답이 비어 있습니다')
+    return { status: 'ok', memo, etag: nextEtag }
+  }
+
+  return { get, set, invalidate, onSaved, clear, fetchFull, fetchConditional }
+}
+
+export const memoEtags = createMemoEtagStore()
+
+export function defaultMemoRawFetcher(): MemoRawFetcher {
+  if (typeof $fetch !== 'undefined' && typeof $fetch.raw === 'function') {
+    return (url, options) => $fetch.raw<Memo>(url, options)
+  }
+  return async (url, options) => ({
+    status: 200,
+    headers: { get: () => null },
+    _data: await $fetch<Memo>(url, options),
+  })
+}
+
+export interface CheckActiveMemoOptions {
+  id: string
+  version: string
+  folder: string
+  getEditRevision: () => number
+  isStillValid: (requestedRevision: number) => boolean
+  etags?: ReturnType<typeof createMemoEtagStore>
+  rawFetch?: MemoRawFetcher
+  timeout?: number
+}
+
+export type ActiveMemoCheckResult =
+  | { kind: 'stale' }
+  | { kind: 'not-modified' }
+  | { kind: 'unchanged' }
+  | { kind: 'changed'; memo: Memo }
+
+/**
+ * 열린 메모의 원격 변경 여부를 조건부 GET(If-None-Match / 304)과 editRevision 카운터로 확인한다.
+ * - 304 응답이면 JSON 파싱·상태 갱신 없이 즉시 종료한다.
+ * - 원격 변경이 감지됐지만 아직 화면에 반영되지 않은 상태에서는 로드된 버전의 ETag 를 덮어쓰지 않아
+ *   이후 수동 새로고침에서도 200 으로 새 내용을 확실히 받아온다.
+ */
+export async function checkActiveMemoRefresh(options: CheckActiveMemoOptions): Promise<ActiveMemoCheckResult> {
+  const etags = options.etags ?? memoEtags
+  const rawFetch = options.rawFetch ?? defaultMemoRawFetcher()
+  const requestedRevision = options.getEditRevision()
+  const result = await etags.fetchConditional(options.id, rawFetch, options.timeout ?? 15_000)
+  if (!options.isStillValid(requestedRevision)) return { kind: 'stale' }
+  if (result.status === 'not-modified') return { kind: 'not-modified' }
+  const changed = result.memo.version !== options.version || result.memo.folder !== options.folder
+  if (!changed) {
+    etags.set(options.id, result.etag)
+    return { kind: 'unchanged' }
+  }
+  return { kind: 'changed', memo: result.memo }
+}
 
 interface RefreshOptions {
   scope: () => string | null

@@ -215,16 +215,19 @@ export const suggestionItems = [
 
 /** 이미지를 고르면 뜨는 툴바 */
 export function imageToolbarItems(editor: Editor, actions: { showOriginal: (src: string) => void; editProperties?: () => void }): TestableToolbarItem[][] {
-  const pos = editor.state.selection.from
-  const node = editor.state.doc.nodeAt(pos)
-  const isImage = node?.type.name === 'image'
+  const selectedImage = () => {
+    const pos = editor.state.selection.from
+    const node = editor.state.doc.nodeAt(pos)
+    return node?.type.name === 'image' ? { pos, node } : null
+  }
   return [
     [
       {
         icon: 'i-material-symbols-open-in-full',
         tooltip: { text: '원본 보기' },
         onClick: () => {
-          if (isImage && typeof node.attrs.src === 'string') actions.showOriginal(node.attrs.src)
+          const image = selectedImage()
+          if (image && typeof image.node.attrs.src === 'string') actions.showOriginal(image.node.attrs.src)
         },
       },
     ],
@@ -239,7 +242,8 @@ export function imageToolbarItems(editor: Editor, actions: { showOriginal: (src:
         icon: 'i-material-symbols-sync',
         tooltip: { text: '바꾸기' },
         onClick: () => {
-          if (isImage) editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).insertContentAt(pos, { type: 'imageUpload' }).run()
+          const image = selectedImage()
+          if (image) editor.chain().focus().deleteRange({ from: image.pos, to: image.pos + image.node.nodeSize }).insertContentAt(image.pos, { type: 'imageUpload' }).run()
         },
       },
     ],
@@ -248,7 +252,8 @@ export function imageToolbarItems(editor: Editor, actions: { showOriginal: (src:
         icon: 'i-material-symbols-delete-outline',
         tooltip: { text: '지우기' },
         onClick: () => {
-          if (isImage) editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).run()
+          const image = selectedImage()
+          if (image) editor.chain().focus().deleteRange({ from: image.pos, to: image.pos + image.node.nodeSize }).run()
         },
       },
     ],

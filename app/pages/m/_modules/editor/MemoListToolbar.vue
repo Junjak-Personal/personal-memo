@@ -9,8 +9,10 @@ const state = computed(() => {
   revision.value
   const { editor } = props
   const list = editor.isActive('taskItem') || editor.isActive('listItem')
+  const visible = list && editor.isEditable && !editor.isActive('table') && !editor.isActive('codeBlock')
+  if (!visible) return { visible: false, indent: false, outdent: false, task: false }
   return {
-    visible: list && editor.isEditable && !editor.isActive('table') && !editor.isActive('codeBlock'),
+    visible: true,
     indent: editor.can().indentMemoList(),
     outdent: editor.can().outdentMemoList(),
     task: editor.isActive('taskItem'),

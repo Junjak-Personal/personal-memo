@@ -145,7 +145,6 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => {
   sync()
   props.editor.on('transaction', sync)
-  props.editor.on('update', sync)
   props.editor.view.dom.addEventListener('keydown', onKeydown, { capture: true })
   props.editor.view.dom.addEventListener('compositionstart', onCompositionStart)
   props.editor.view.dom.addEventListener('compositionend', onCompositionEnd)
@@ -154,7 +153,6 @@ onBeforeUnmount(() => {
   alive = false
   ++operation
   props.editor.off('transaction', sync)
-  props.editor.off('update', sync)
   if (!props.editor.isDestroyed) {
     props.editor.view.dom.removeEventListener('keydown', onKeydown, { capture: true })
     props.editor.view.dom.removeEventListener('compositionstart', onCompositionStart)

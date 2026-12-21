@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { MemoNavigationState } from '#shared/types/memo-navigation'
 import type { SearchHit } from '#shared/types/memo'
-import { createMemoNavigation, createMemoQuickSearch, quickSelection, quickSwitchKey, type MemoQuickSearchState } from './memo-navigation'
+import { createMemoNavigation, createMemoQuickSearch, QUICK_SWITCH_TREE_FRESH_MS, quickSelection, quickSwitchKey, shouldRefreshQuickSwitchTree, type MemoQuickSearchState } from './memo-navigation'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -191,4 +191,13 @@ it('정상 빈 결과와 아직 응답이 없는 최초 검색을 구분하고 �
   expect(state).toEqual({ results: [], resultsQuery: null, loading: true, error: null })
   search.reset()
   expect(state).toEqual({ results: [], resultsQuery: null, loading: false, error: null })
+})
+
+it('QuickSwitch 는 트리가 최근 갱신됐으면 중복 refreshTree 를 생략하고 오래되거나 비었으면 갱신한다', () => {
+  const now = 100_000
+  expect(shouldRefreshQuickSwitchTree({ hasTree: true, refreshedAt: now - 5_000, now })).toBe(false)
+  expect(shouldRefreshQuickSwitchTree({ hasTree: true, refreshedAt: now - (QUICK_SWITCH_TREE_FRESH_MS - 1), now })).toBe(false)
+  expect(shouldRefreshQuickSwitchTree({ hasTree: true, refreshedAt: now - QUICK_SWITCH_TREE_FRESH_MS, now })).toBe(true)
+  expect(shouldRefreshQuickSwitchTree({ hasTree: true, refreshedAt: null, now })).toBe(true)
+  expect(shouldRefreshQuickSwitchTree({ hasTree: false, refreshedAt: now - 1_000, now })).toBe(true)
 })

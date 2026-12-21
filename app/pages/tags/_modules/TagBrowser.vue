@@ -9,29 +9,48 @@ const { tree, error, ensure, refresh } = useMemoTree()
 const refreshing = ref(false)
 const selectedTag = computed(() => (typeof route.query.tag === 'string' ? cleanTag(route.query.tag) : null))
 const loading = computed(() => refreshing.value || (!tree.value && !error.value))
+/** 메모별 태그 정규화를 1회만 수행해 tagCounts·taggedMemos·items 가 같은 결과를 공유한다. */
+const normalizedTaggedMemos = computed(() => {
+  const result: Array<{ memo: MemoMeta; tags: string[]; tagKeys: Set<string> }> = []
+  for (const memo of tree.value?.memos ?? []) {
+    const tags = cleanTags(memo.tags)
+    if (!tags.length) continue
+    result.push({
+      memo,
+      tags,
+      tagKeys: new Set(tags.map((tag) => tag.toLowerCase())),
+    })
+  }
+  return result
+})
 /** hasTag 와 같은 대소문자 규칙으로 묶고, 한 메모에 같은 태그가 여러 번 있어도 한 번만 센다. */
 const tagCounts = computed(() => {
   const counts = new Map<string, { tag: string; count: number }>()
-  for (const memo of tree.value?.memos ?? []) {
+  for (const entry of normalizedTaggedMemos.value) {
     const seen = new Set<string>()
-    for (const tag of cleanTags(memo.tags)) {
+    for (const tag of entry.tags) {
       const key = tag.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
-      const entry = counts.get(key)
-      if (entry) entry.count++
+      const countEntry = counts.get(key)
+      if (countEntry) countEntry.count++
       else counts.set(key, { tag, count: 1 })
     }
   }
   return [...counts.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'ko'))
 })
 const selectedLabel = computed(() => tagCounts.value.find((entry) => selectedTag.value && hasTag([entry.tag], selectedTag.value))?.tag ?? selectedTag.value)
-const taggedMemos = computed(() => (tree.value?.memos ?? []).filter((memo) => cleanTags(memo.tags).length > 0))
+const sortedTaggedMemos = computed(() =>
+  [...normalizedTaggedMemos.value].sort(
+    (a, b) => (b.memo.updated ?? b.memo.created ?? '').localeCompare(a.memo.updated ?? a.memo.created ?? '') || a.memo.title.localeCompare(b.memo.title, 'ko'),
+  ),
+)
+const taggedMemos = computed(() => normalizedTaggedMemos.value)
 const items = computed(() => {
-  const selected = selectedTag.value
-  return taggedMemos.value
-    .filter((memo) => !selected || hasTag(cleanTags(memo.tags), selected))
-    .sort((a, b) => (b.updated ?? b.created ?? '').localeCompare(a.updated ?? a.created ?? '') || a.title.localeCompare(b.title, 'ko'))
+  const selectedKey = selectedTag.value?.toLowerCase() ?? null
+  return sortedTaggedMemos.value
+    .filter((entry) => !selectedKey || entry.tagKeys.has(selectedKey))
+    .map((entry) => entry.memo)
 })
 
 onMounted(() => {

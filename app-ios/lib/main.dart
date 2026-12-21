@@ -71,6 +71,7 @@ const kStartupChannel = 'MemoStartup';
 
 /// 보관함을 들고 있는 네이티브 쪽 (ios/Shared/MemoInbox.swift, App Group)
 const _inbox = MethodChannel('memo/inbox');
+const _todoWidget = MethodChannel('memo/todo-widget');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -136,6 +137,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   late final WebViewController _web;
   late final StartupLoading _startup;
   bool _awaitingDocumentStart = true;
+  Uri _startPage = Uri.parse(kSite);
 
   /// 에디터에 포커스가 있는가 — 웹이 알려준다
   bool _focused = false;
@@ -205,14 +207,54 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             }
           },
         ),
-      )
-      ..loadRequest(Uri.parse(kSite));
+      );
 
     // 가장자리 스와이프 뒤로가기를 끈다 — 저장 안 된 입력이 한 번에 날아가면 안 된다
     final platform = _web.platform;
     if (platform is WebKitWebViewController) {
       platform.setAllowsBackForwardNavigationGestures(false);
     }
+    _loadInitialPage();
+  }
+
+  Future<void> _loadInitialPage() async {
+    _todoWidget.setMethodCallHandler(_onTodoWidgetCall);
+    String? path;
+    try {
+      path = await _todoWidget.invokeMethod<String>('initialize', kSite);
+    } on MissingPluginException {
+      // 위젯 브리지가 없는 실행 환경도 기존 시작 주소로 열린다.
+    }
+    if (!mounted) return;
+    _startPage = _todoWidgetPage(path) ?? _startPage;
+    await _web.loadRequest(_startPage);
+  }
+
+  Uri? _todoWidgetPage(String? path) {
+    if (path == null) return null;
+    if (path != '/todo') {
+      final route = Uri.tryParse(path);
+      if (route == null ||
+          route.hasScheme ||
+          route.hasAuthority ||
+          route.hasQuery ||
+          route.hasFragment ||
+          !path.startsWith('/m/') ||
+          route.pathSegments.length != 2 ||
+          route.pathSegments[1].isEmpty) {
+        return null;
+      }
+    }
+    return Uri.parse(kSite).resolve(path);
+  }
+
+  Future<void> _onTodoWidgetCall(MethodCall call) async {
+    final path = call.arguments;
+    if (!mounted || call.method != 'open' || path is! String) return;
+    final page = _todoWidgetPage(path);
+    if (page == null) return;
+    _startPage = page;
+    await _web.loadRequest(page);
   }
 
   void _onStartupMessage(String raw) {
@@ -267,6 +309,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _startup.dispose();
+    _todoWidget.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -304,7 +347,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _awaitingDocumentStart = true;
     setState(() => _loadError = null);
     _startup.begin();
-    _web.loadRequest(Uri.parse(kSite));
+    _web.loadRequest(_startPage);
   }
 
   /// 명령은 웹이 실행한다. 여기서는 이름만 보낸다.

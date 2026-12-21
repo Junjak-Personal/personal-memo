@@ -84,7 +84,7 @@ build() {
     build
 }
 
-# 🔴 공유 시트(MemoShare)는 App Group 이 있어야 앱과 보관함을 나눠 쓴다. App Group 은 와일드카드 프로파일로는 서명이
+# 🔴 공유 시트와 할 일 위젯은 App Group 이 있어야 앱과 데이터를 나눠 쓴다. App Group 은 와일드카드 프로파일로는 서명이
 #    안 되고, Xcode 에 Apple ID 가 로그인돼 있어야 -allowProvisioningUpdates 가 App ID·그룹·프로파일을 만든다
 #    (2026-10-07: Xcode 에 계정이 없어 「No Accounts」 로 실패). dev 만 App Group 을 빼고 대체 설치한다 —
 #    공유 시트는 「보관하지 못했습니다」 를 띄우고 끝에 크게 알린다. 운영용은 실패하면 멈춘다.
@@ -94,7 +94,7 @@ if ! build; then
     echo "✗ 운영 빌드가 실패했습니다. App Group 없는 대체 설치는 하지 않습니다. Xcode 계정·서명 오류를 확인하세요." >&2
     exit 1
   fi
-  echo "⚠ App Group 서명에 실패했습니다 — App Group 없이 다시 빌드합니다 (공유 시트는 이 설치에서 동작하지 않음)" >&2
+  echo "⚠ App Group 서명에 실패했습니다 — App Group 없이 다시 빌드합니다 (공유 시트·할 일 위젯 연동 제외)" >&2
   build CODE_SIGN_ENTITLEMENTS=NoAppGroup.entitlements APP_GROUP_ID=
   NO_GROUP=1
 fi
@@ -103,16 +103,20 @@ APP="$DERIVED_DATA/Build/Products/Release-iphoneos/Runner.app"
 [ -d "$APP" ] || { echo "✗ 빌드 산출물이 없습니다: $APP" >&2; exit 1; }
 SHARE="$APP/PlugIns/MemoShare.appex"
 [ -d "$SHARE" ] || { echo "✗ 공유 확장이 없습니다: $SHARE" >&2; exit 1; }
+WIDGET="$APP/PlugIns/MemoTodoWidget.appex"
+[ -d "$WIDGET" ] || { echo "✗ 할 일 위젯이 없습니다: $WIDGET" >&2; exit 1; }
 
 # 심어진 값이 의도대로인지 확인하고 넘어간다 — 잘못된 대상을 조용히 설치하지 않는다
 ACTUAL_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
 ACTUAL_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")"
 SHARE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SHARE/Info.plist")"
-if [ "$ACTUAL_ID" != "$BUNDLE_ID" ] || [ "$ACTUAL_NAME" != "$APP_NAME" ] || [ "$SHARE_ID" != "$BUNDLE_ID.share" ]; then
-  echo "✗ 앱·공유 확장의 정체가 설치 대상과 다릅니다: $ACTUAL_ID / $ACTUAL_NAME / $SHARE_ID" >&2
+WIDGET_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WIDGET/Info.plist")"
+if [ "$ACTUAL_ID" != "$BUNDLE_ID" ] || [ "$ACTUAL_NAME" != "$APP_NAME" ] \
+  || [ "$SHARE_ID" != "$BUNDLE_ID.share" ] || [ "$WIDGET_ID" != "$BUNDLE_ID.todo-widget" ]; then
+  echo "✗ 앱·확장의 번들 설정이 설치 대상과 다릅니다: $ACTUAL_ID / $ACTUAL_NAME / $SHARE_ID / $WIDGET_ID" >&2
   exit 1
 fi
-echo "▸ 확인   id=$ACTUAL_ID  이름=$ACTUAL_NAME  확장=$SHARE_ID"
+echo "▸ 확인   id=$ACTUAL_ID  이름=$ACTUAL_NAME  공유=$SHARE_ID  위젯=$WIDGET_ID"
 if grep -rl --binary-files=text -F "$SITE" "$APP" >/dev/null 2>&1; then
   echo "▸ 확인   번들 안에 $SITE 가 들어 있습니다"
 else
@@ -120,11 +124,11 @@ else
   exit 1
 fi
 
-# App Group 은 설정값뿐 아니라 앱·공유 확장의 실제 서명에도 있어야 보관함을 같이 쓸 수 있다.
+# App Group 은 앱과 각 확장의 설정값 및 실제 서명과 일치해야 한다.
 if [ -z "$NO_GROUP" ]; then
   ENTITLEMENTS="$(mktemp)"
   trap 'rm -f "$ENTITLEMENTS"' EXIT
-  for SIGNED_BUNDLE in "$APP" "$SHARE"; do
+  for SIGNED_BUNDLE in "$APP" "$SHARE" "$WIDGET"; do
     codesign -d --entitlements :- "$SIGNED_BUNDLE" >"$ENTITLEMENTS" 2>/dev/null
     SIGNED_GROUP="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$ENTITLEMENTS")"
     CONFIGURED_GROUP="$(/usr/libexec/PlistBuddy -c 'Print :AppGroupId' "$SIGNED_BUNDLE/Info.plist")"
@@ -133,11 +137,11 @@ if [ -z "$NO_GROUP" ]; then
       exit 1
     fi
   done
-  echo "▸ 확인   앱·공유 확장 서명 = group.$BUNDLE_ID"
+  echo "▸ 확인   앱·공유 확장·위젯 서명 = group.$BUNDLE_ID"
 fi
 
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 echo "✓ 설치 완료 — 홈 화면의 «${APP_NAME}» 을 여세요"
 if [ -n "$NO_GROUP" ]; then
-  echo "⚠ 공유 시트 없이 설치했습니다. Xcode → Settings → Accounts 에 Apple ID 를 넣고 다시 실행하면 같이 설치됩니다." >&2
+  echo "⚠ 공유 시트·할 일 위젯 연동 없이 설치했습니다. Xcode → Settings → Accounts 에 Apple ID 를 넣고 다시 실행하세요." >&2
 fi

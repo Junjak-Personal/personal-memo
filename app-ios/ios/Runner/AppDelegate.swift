@@ -12,7 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    registerInbox(engineBridge.applicationRegistrar.messenger())
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    registerInbox(messenger)
+    MemoTodoWidgetBridge.shared.register(with: messenger)
   }
 
   /// 공유 시트 보관함 (설계문서 §10.4) — Dart 가 꺼내 웹에 넘기고, 웹이 저장한 것만 뺀다

@@ -1,0 +1,17 @@
+#include? "../Flutter/Generated.xcconfig"
+#include "../AppIdentity.xcconfig"
+
+APPLICATION_EXTENSION_API_ONLY = YES
+CODE_SIGN_ENTITLEMENTS = MemoTodoWidget/MemoTodoWidget.entitlements
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = 7D92AXK55P
+GENERATE_INFOPLIST_FILE = NO
+INFOPLIST_FILE = MemoTodoWidget/Info.plist
+IPHONEOS_DEPLOYMENT_TARGET = 15.0
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_BUNDLE_ID).todo-widget
+PRODUCT_NAME = $(TARGET_NAME)
+SDKROOT = iphoneos
+SKIP_INSTALL = YES
+SWIFT_VERSION = 5.0
+TARGETED_DEVICE_FAMILY = 1

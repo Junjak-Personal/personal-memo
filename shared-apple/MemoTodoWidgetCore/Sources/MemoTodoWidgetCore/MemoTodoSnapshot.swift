@@ -1,21 +1,61 @@
 import Foundation
 
-struct MemoTodoRow: Codable, Equatable, Identifiable {
-  let id: String
-  let title: String
-  let date: String?
-  let dateEnd: String?
+public struct MemoTodoRow: Codable, Equatable, Identifiable, Sendable {
+  public let id: String
+  public let title: String
+  public let date: String?
+  public let dateEnd: String?
+
+  public init(id: String, title: String, date: String?, dateEnd: String?) {
+    self.id = id
+    self.title = title
+    self.date = date
+    self.dateEnd = dateEnd
+  }
 }
 
-struct MemoTodoSnapshot: Codable, Equatable {
-  let count: Int
-  let rows: [MemoTodoRow]
-  let expiresAt: Date?
+public struct MemoTodoSnapshot: Codable, Equatable, Sendable {
+  public let count: Int
+  public let rows: [MemoTodoRow]
+  public let expiresAt: Date?
+
+  public init(count: Int, rows: [MemoTodoRow], expiresAt: Date?) {
+    self.count = count
+    self.rows = rows
+    self.expiresAt = expiresAt
+  }
+
+  public static let example = MemoTodoSnapshot(
+    count: 3,
+    rows: [
+      MemoTodoRow(id: "sample-1", title: "자료 검토", date: "2026-12-03", dateEnd: nil),
+      MemoTodoRow(id: "sample-2", title: "회의 준비", date: "2026-12-04", dateEnd: nil),
+      MemoTodoRow(id: "sample-3", title: "다음 주 일정 확인", date: nil, dateEnd: nil),
+    ],
+    expiresAt: nil
+  )
 }
 
-enum MemoTodoWidgetData {
-  static let kind = "MemoTodo"
-  static let rowLimit = 4
+public enum MemoTodoWidgetFamilySize: Equatable, Sendable {
+  case small
+  case medium
+  case large
+}
+
+public enum MemoTodoWidgetData {
+  public static let kind = "MemoTodo"
+  public static let smallRowLimit = 2
+  public static let mediumRowLimit = 4
+  public static let largeRowLimit = 10
+  public static let rowLimit = largeRowLimit
+
+  public static func rowLimit(for family: MemoTodoWidgetFamilySize) -> Int {
+    switch family {
+    case .small: return smallRowLimit
+    case .medium: return mediumRowLimit
+    case .large: return largeRowLimit
+    }
+  }
 
   private static let key = "memoTodoSnapshot"
   private static let defaults: UserDefaults? = {
@@ -26,15 +66,15 @@ enum MemoTodoWidgetData {
     return UserDefaults(suiteName: group)
   }()
 
-  static var canShare: Bool { defaults != nil }
+  public static var canShare: Bool { defaults != nil }
 
-  static func read() -> MemoTodoSnapshot? {
+  public static func read() -> MemoTodoSnapshot? {
     guard let data = defaults?.data(forKey: key) else { return nil }
     return try? JSONDecoder().decode(MemoTodoSnapshot.self, from: data)
   }
 
   @discardableResult
-  static func write(_ snapshot: MemoTodoSnapshot?) -> Bool {
+  public static func write(_ snapshot: MemoTodoSnapshot?) -> Bool {
     guard let defaults, read() != snapshot else { return false }
     if let snapshot {
       guard let data = try? JSONEncoder().encode(snapshot) else { return false }
@@ -46,7 +86,7 @@ enum MemoTodoWidgetData {
   }
 }
 
-enum MemoTodoDestination: Equatable {
+public enum MemoTodoDestination: Equatable, Sendable {
   case list
   case memo(String)
 
@@ -58,10 +98,11 @@ enum MemoTodoDestination: Equatable {
     Bundle.main.object(forInfoDictionaryKey: "MemoURLScheme") as? String
   }
 
-  init?(url: URL, scheme: String? = Self.scheme) {
-    guard let scheme,
+  public init?(url: URL, scheme: String? = nil) {
+    guard let effectiveScheme = scheme ?? Self.scheme,
+          !effectiveScheme.isEmpty,
           let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-          parts.scheme?.lowercased() == scheme.lowercased(),
+          parts.scheme?.lowercased() == effectiveScheme.lowercased(),
           parts.user == nil, parts.password == nil, parts.port == nil,
           parts.query == nil, parts.fragment == nil
     else { return nil }
@@ -79,7 +120,7 @@ enum MemoTodoDestination: Equatable {
     }
   }
 
-  var path: String {
+  public var path: String {
     switch self {
     case .list: return "/todo"
     case .memo(let id):
@@ -88,22 +129,28 @@ enum MemoTodoDestination: Equatable {
     }
   }
 
-  var url: URL? {
+  public var url: URL? {
+    url(scheme: Self.scheme)
+  }
+
+  public func url(scheme: String?) -> URL? {
+    guard let scheme, !scheme.isEmpty else { return nil }
     var parts = URLComponents()
-    parts.scheme = Self.scheme
+    parts.scheme = scheme
     switch self {
     case .list:
       parts.host = "todo"
     case .memo(let id):
-      guard Self.isMemoID(id), let segment = id.addingPercentEncoding(withAllowedCharacters: Self.segmentCharacters)
+      guard Self.isMemoID(id),
+            let segment = id.addingPercentEncoding(withAllowedCharacters: Self.segmentCharacters)
       else { return nil }
       parts.host = "memo"
       parts.percentEncodedPath = "/\(segment)"
     }
-    return parts.scheme == nil ? nil : parts.url
+    return parts.url
   }
 
-  private static func isMemoID(_ id: String) -> Bool {
+  public static func isMemoID(_ id: String) -> Bool {
     if id.count == 26 && id.allSatisfy("0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains) {
       return true
     }

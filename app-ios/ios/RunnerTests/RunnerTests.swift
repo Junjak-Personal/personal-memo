@@ -1,4 +1,5 @@
 import Foundation
+import MemoTodoWidgetCore
 import XCTest
 @testable import Runner
 
@@ -18,7 +19,7 @@ class RunnerTests: XCTestCase {
     let expiry = Date(timeIntervalSince1970: 1_800_000_000)
     let snapshot = tree.snapshot(expiresAt: expiry)
     XCTAssertEqual(snapshot.count, 5)
-    XCTAssertEqual(snapshot.rows.map(\.id), ["high", "medium", "low", "later"])
+    XCTAssertEqual(snapshot.rows.map(\.id), ["high", "medium", "low", "later", "undated"])
     XCTAssertEqual(snapshot.rows.first?.dateEnd, "2026-01-02")
     XCTAssertEqual(snapshot.expiresAt, expiry)
   }

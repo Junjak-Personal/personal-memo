@@ -1,0 +1,256 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA1000010000000000000001 /* MemoTodoWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000020000000000000002 /* MemoTodoWidget.swift */; };
+		AA1000010000000000000002 /* MemoTodoWidgetCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA1000090000000000000002 /* MemoTodoWidgetCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AA1000020000000000000001 /* MemoTodoWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MemoTodoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA1000020000000000000002 /* MemoTodoWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoTodoWidget.swift; sourceTree = "<group>"; };
+		AA1000020000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA1000020000000000000004 /* app.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = app.entitlements; sourceTree = "<group>"; };
+		AA1000020000000000000005 /* widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = widget.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AA1000030000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA1000010000000000000002 /* MemoTodoWidgetCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA1000040000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				AA1000040000000000000002 /* MemoTodoWidget */,
+				AA1000040000000000000003 /* Entitlements */,
+				AA1000040000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AA1000040000000000000002 /* MemoTodoWidget */ = {
+			isa = PBXGroup;
+			children = (
+				AA1000020000000000000002 /* MemoTodoWidget.swift */,
+				AA1000020000000000000003 /* Info.plist */,
+			);
+			path = MemoTodoWidget;
+			sourceTree = "<group>";
+		};
+		AA1000040000000000000003 /* Entitlements */ = {
+			isa = PBXGroup;
+			children = (
+				AA1000020000000000000004 /* app.entitlements */,
+				AA1000020000000000000005 /* widget.entitlements */,
+			);
+			path = Entitlements;
+			sourceTree = "<group>";
+		};
+		AA1000040000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AA1000020000000000000001 /* MemoTodoWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AA1000050000000000000001 /* MemoTodoWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA1000080000000000000002 /* Build configuration list for PBXNativeTarget "MemoTodoWidget" */;
+			buildPhases = (
+				AA1000060000000000000001 /* Sources */,
+				AA1000030000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MemoTodoWidget;
+			packageProductDependencies = (
+				AA1000090000000000000002 /* MemoTodoWidgetCore */,
+			);
+			productName = MemoTodoWidget;
+			productReference = AA1000020000000000000001 /* MemoTodoWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AA1000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1540;
+			};
+			buildConfigurationList = AA1000080000000000000001 /* Build configuration list for PBXProject "MemoTodoWidget" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ko,
+				en,
+				Base,
+			);
+			mainGroup = AA1000040000000000000001;
+			packageReferences = (
+				AA1000090000000000000001 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */,
+			);
+			productRefGroup = AA1000040000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AA1000050000000000000001 /* MemoTodoWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AA1000060000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA1000010000000000000001 /* MemoTodoWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AA1000070000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA1000070000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		AA1000070000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APP_BUNDLE_ID = win.jundevlog.memo.desktop;
+				APP_GROUP_ID = "7D92AXK55P.$(APP_BUNDLE_ID)";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/widget.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 0.1.0;
+				DEVELOPMENT_TEAM = 7D92AXK55P;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MemoTodoWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).todo-widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA1000070000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APP_BUNDLE_ID = win.jundevlog.memo.desktop;
+				APP_GROUP_ID = "7D92AXK55P.$(APP_BUNDLE_ID)";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Entitlements/widget.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 0.1.0;
+				DEVELOPMENT_TEAM = 7D92AXK55P;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MemoTodoWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).todo-widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AA1000080000000000000001 /* Build configuration list for PBXProject "MemoTodoWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA1000070000000000000001 /* Debug */,
+				AA1000070000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA1000080000000000000002 /* Build configuration list for PBXNativeTarget "MemoTodoWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA1000070000000000000003 /* Debug */,
+				AA1000070000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AA1000090000000000000001 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../shared-apple/MemoTodoWidgetCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AA1000090000000000000002 /* MemoTodoWidgetCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA1000090000000000000001 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */;
+			productName = MemoTodoWidgetCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AA1000000000000000000001 /* Project object */;
+}

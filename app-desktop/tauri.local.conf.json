@@ -1,4 +1,9 @@
 {
   "productName": "Memo Local Test",
-  "identifier": "win.jundevlog.memo.desktop.local-test"
+  "identifier": "win.jundevlog.memo.desktop.local-test",
+  "bundle": {
+    "macOS": {
+      "infoPlist": "Info.local.plist"
+    }
+  }
 }

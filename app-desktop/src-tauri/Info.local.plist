@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>AppGroupId</key>
+  <string>7D92AXK55P.win.jundevlog.memo.desktop.local-test</string>
+  <key>MemoURLScheme</key>
+  <string>win.jundevlog.memo.desktop.local-test</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>win.jundevlog.memo.desktop.local-test</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>win.jundevlog.memo.desktop.local-test</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

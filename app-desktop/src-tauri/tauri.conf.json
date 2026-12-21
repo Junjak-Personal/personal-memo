@@ -18,6 +18,6 @@
     "category": "Productivity",
     "shortDescription": "개인 메모 데스크톱 앱",
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
-    "macOS": { "minimumSystemVersion": "12.0", "signingIdentity": "-" }
+    "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-" }
   }
 }

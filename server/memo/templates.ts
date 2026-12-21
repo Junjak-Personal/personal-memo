@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Memo } from '../../shared/types/memo'
 import type { MemoTemplate, MemoTemplateSummary } from '../../shared/types/memo-templates'
 import { MAX_TAG_LENGTH, MAX_TAGS } from '../../shared/utils/tags'
 import { isUlid, ulid } from '../../shared/utils/ulid'
+import { mapLimit } from './concurrency'
 import { MemoError } from './errors'
 import { writeAtomic } from './fsx'
 import { insideRoot } from './paths'
@@ -12,9 +14,21 @@ import { captureTemplateAssets, materializeTemplateAssets, TEMPLATE_ASSET_FILE, 
 
 export const TEMPLATE_LIMIT = 100
 export const TEMPLATE_STAGING_MAX_AGE = 24 * 60 * 60 * 1000
+const TEMPLATE_CONCURRENCY = 12
 const DIR = '.templates'
 const PENDING = /^\.pending-[0-9A-HJKMNP-TV-Z]{26}-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 interface RecordFile { version: 1; template: MemoTemplate; assets: TemplateAsset[] }
+interface CachedSummary {
+  ino: number
+  mtimeMs: number
+  ctimeMs: number
+  size: number
+  summary: MemoTemplateSummary | null
+}
+
+function sameFileStamp(cached: CachedSummary, file: Stats): boolean {
+  return cached.ino === file.ino && cached.mtimeMs === file.mtimeMs && cached.ctimeMs === file.ctimeMs && cached.size === file.size
+}
 
 function validName(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 200 || /\p{Cc}/u.test(value)) throw new MemoError('bad_request', '템플릿 이름은 공백이 아닌 200자 이하의 문자열이어야 합니다')
@@ -50,8 +64,10 @@ function validRecord(raw: unknown, id: string): raw is RecordFile {
   return Array.isArray(record.assets) && record.assets.length <= 10000 && record.assets.every(asset => asset && typeof asset.src === 'string' && asset.src.length <= 4096 && typeof asset.file === 'string' && TEMPLATE_ASSET_FILE.test(asset.file) && !asset.file.includes('.orig.') && (asset.original === undefined || typeof asset.original === 'string' && TEMPLATE_ASSET_FILE.test(asset.original) && asset.original.startsWith(`${asset.file.split('.')[0]}.orig.`)))
 }
 
-/** 일반 메모와 독립된 숨김 스냅샷. MemoStore가 모든 작업을 직렬화한다. */
+/** 일반 메모와 독립된 숨김 스냅샷. MemoStore의 잠금 규칙 안에서 실행된다. */
 export class MemoTemplates {
+  private readonly summaryCache = new Map<string, CachedSummary>()
+
   constructor(private readonly root: string) {}
   private async directory(create = false) {
     const abs = await insideRoot(this.root, DIR)
@@ -74,16 +90,51 @@ export class MemoTemplates {
     if (!validRecord(raw, id)) throw new MemoError('unreadable', '템플릿 저장 내용이 올바르지 않습니다')
     return raw
   }
+  private async readSummary(id: string): Promise<MemoTemplateSummary | null> {
+    try {
+      const dir = await insideRoot(this.root, `${DIR}/${id}`)
+      const info = await lstat(dir).catch(() => null)
+      if (!info || info.isSymbolicLink() || !info.isDirectory()) {
+        this.summaryCache.delete(id)
+        return null
+      }
+      const path = await insideRoot(this.root, `${DIR}/${id}/template.json`)
+      const file = await lstat(path).catch(() => null)
+      if (!file?.isFile() || file.isSymbolicLink() || file.size > 12_000_000) {
+        this.summaryCache.delete(id)
+        return null
+      }
+      const cached = this.summaryCache.get(id)
+      if (cached && sameFileStamp(cached, file)) return cached.summary
+
+      let raw: unknown
+      let next: MemoTemplateSummary | null = null
+      try {
+        raw = JSON.parse(await readFile(path, 'utf8'))
+        if (validRecord(raw, id)) next = summary(raw.template)
+      } catch {
+        next = null
+      }
+      this.summaryCache.set(id, { ino: file.ino, mtimeMs: file.mtimeMs, ctimeMs: file.ctimeMs, size: file.size, summary: next })
+      return next
+    } catch (error) {
+      if (error instanceof MemoError) {
+        this.summaryCache.delete(id)
+        return null
+      }
+      throw error
+    }
+  }
   async list(): Promise<MemoTemplateSummary[]> {
     const directory = await this.directory()
     const entries = await readdir(directory, { withFileTypes: true }).catch(error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error })
-    const out: MemoTemplateSummary[] = []
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !isUlid(entry.name)) continue
-      try { out.push(summary((await this.record(entry.name)).template)) } catch (error) {
-        if (!(error instanceof MemoError)) throw error
-      }
+    const ids = entries.filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && isUlid(entry.name)).map(entry => entry.name)
+    const seen = new Set(ids)
+    for (const key of [...this.summaryCache.keys()]) {
+      if (!seen.has(key)) this.summaryCache.delete(key)
     }
+    const loaded = await mapLimit(ids, TEMPLATE_CONCURRENCY, (id) => this.readSummary(id))
+    const out = loaded.filter((item): item is MemoTemplateSummary => item !== null)
     return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name, 'ko'))
   }
   async get(id: string): Promise<MemoTemplate> { return (await this.record(id)).template }
@@ -102,18 +153,32 @@ export class MemoTemplates {
       await writeAtomic(join(staging, 'template.json'), JSON.stringify({ version: 1, template, assets } satisfies RecordFile))
       await rename(staging, join(parent, id))
     } catch (error) { await rm(staging, { recursive: true, force: true }); throw error }
-    return summary(template)
+    this.summaryCache.delete(id)
+    const meta = summary(template)
+    const file = await lstat(join(parent, id, 'template.json')).catch(() => null)
+    if (file?.isFile()) {
+      this.summaryCache.set(id, { ino: file.ino, mtimeMs: file.mtimeMs, ctimeMs: file.ctimeMs, size: file.size, summary: meta })
+    }
+    return meta
   }
   async rename(id: string, name: string): Promise<MemoTemplateSummary> {
     name = validName(name)
     const record = await this.record(id)
     record.template.name = name
     record.template.updatedAt = new Date().toISOString()
-    await writeAtomic(await insideRoot(this.root, `${DIR}/${id}/template.json`), JSON.stringify(record))
-    return summary(record.template)
+    const path = await insideRoot(this.root, `${DIR}/${id}/template.json`)
+    await writeAtomic(path, JSON.stringify(record))
+    this.summaryCache.delete(id)
+    const meta = summary(record.template)
+    const file = await lstat(path).catch(() => null)
+    if (file?.isFile()) {
+      this.summaryCache.set(id, { ino: file.ino, mtimeMs: file.mtimeMs, ctimeMs: file.ctimeMs, size: file.size, summary: meta })
+    }
+    return meta
   }
   async remove(id: string): Promise<void> {
     await this.record(id)
+    this.summaryCache.delete(id)
     await rm(await insideRoot(this.root, `${DIR}/${id}`), { recursive: true })
   }
   async instantiate(id: string, folder: string) {

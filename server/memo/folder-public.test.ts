@@ -3,18 +3,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { FOLDER_PUBLIC_FILE } from './folder-public'
+import { DEFAULT_SCAN_TTL_MS } from './scan'
 import { MemoStore } from './store'
 
 let root: string
 let store: MemoStore
+let scanNow: number
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const input = (title: string, folder: string, content = '공개 본문') => ({ title, folder, content, date: null, dateEnd: null })
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'memo-folder-public-'))
-  store = new MemoStore(root)
+  scanNow = 1_000_000
+  store = new MemoStore(root, { now: () => scanNow })
   await store.init()
 })
+const expireScanTtl = () => { scanNow += DEFAULT_SCAN_TTL_MS + 1 }
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
 describe('폴더 공개 상속과 익명 탐색', () => {
@@ -242,17 +246,22 @@ describe('폴더 공개 상속과 익명 탐색', () => {
     const memo = await store.create(input('숨길 글', '하나'))
     await store.setFolderPublic('하나', true)
     await copyFile(join(root, '하나', FOLDER_PUBLIC_FILE), join(root, '둘', FOLDER_PUBLIC_FILE))
+    expireScanTtl()
     expect(await store.publicTree()).toEqual({ folders: [], memos: [] })
     await expect(store.publicMemo(memo.id)).rejects.toMatchObject({ code: 'not_found' })
     await writeFile(join(root, '둘', FOLDER_PUBLIC_FILE), '{broken')
+    expireScanTtl()
     expect((await store.publicTree()).folders.map(row => row.name)).toEqual(['하나'])
     await writeFile(join(root, '하나', FOLDER_PUBLIC_FILE), ' '.repeat(4097))
+    expireScanTtl()
     expect(await store.publicTree()).toEqual({ folders: [], memos: [] })
     await rm(join(root, '하나', FOLDER_PUBLIC_FILE))
     await symlink(join(root, '둘', FOLDER_PUBLIC_FILE), join(root, '하나', FOLDER_PUBLIC_FILE))
+    expireScanTtl()
     expect(await store.publicTree()).toEqual({ folders: [], memos: [] })
     await rm(join(root, '하나', FOLDER_PUBLIC_FILE))
     await mkdir(join(root, '하나', FOLDER_PUBLIC_FILE))
+    expireScanTtl()
     expect(await store.publicTree()).toEqual({ folders: [], memos: [] })
   })
 })

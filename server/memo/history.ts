@@ -1,8 +1,9 @@
 /**
- * 편집 전 내용을 숨김 이력에 보관한다. MemoStore의 exclusive 안에서만 부른다.
+ * 편집 전 내용을 숨김 이력에 보관한다. MemoStore의 잠금 규칙 안에서 부른다.
  * 화면용 이미지를 함께 복사해 원래 폴더 이동/이미지 정리와 이력의 수명을 분리한다.
  */
 import { createHash, randomUUID } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { MemoInput } from '../../shared/types/memo'
@@ -10,6 +11,7 @@ import type { MemoRevision, MemoRevisionSummary } from '../../shared/types/memo-
 import { isRelativeSrc, normalizePath } from '../../shared/utils/asset-path'
 import { isDateString } from '../../shared/utils/memo-date'
 import { isUlid, ulid } from '../../shared/utils/ulid'
+import { mapLimit } from './concurrency'
 import { MemoError } from './errors'
 import { writeAtomic } from './fsx'
 import { imageRefs, rewriteImageRefs } from './image-refs'
@@ -19,15 +21,39 @@ import { insideRoot, joinRel } from './paths'
 export const HISTORY_LIMIT = 50
 export const HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export const HISTORY_GROUP_MS = 5 * 60 * 1000
+const HISTORY_CONCURRENCY = 12
 const MAX_REVISION_ASSET_BYTES = 64 * 1024 * 1024
 const ASSET_FILE = /^[0-9A-HJKMNP-TV-Z]{26}(?:\.orig)?\.(?:png|jpg|gif|webp)$/
 const STAGING_DIR = /^\.pending-[0-9A-HJKMNP-TV-Z]{26}-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 interface AssetCopy { src: string; file: string; original?: string }
 interface RecordFile { version: 1; memo: string; revision: MemoRevision; assets: AssetCopy[] }
+interface FileStamp { ino: number; mtimeMs: number; ctimeMs: number; size: number }
+interface LatestRevisionMeta {
+  id: string
+  savedAt: string
+  savedAtMs: number
+  fingerprint: string
+  stamp: FileStamp
+}
 
 function memoKey(id: string) {
   return createHash('sha256').update(id).digest('hex')
+}
+
+function stampOf(info: Stats): FileStamp {
+  return { ino: info.ino, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, size: info.size }
+}
+
+function sameStamp(a: FileStamp, info: Stats): boolean {
+  return a.ino === info.ino && a.mtimeMs === info.mtimeMs && a.ctimeMs === info.ctimeMs && a.size === info.size
+}
+
+function ulidTimeMs(id: string): number {
+  let time = 0
+  for (let i = 0; i < 10; i++) time = time * 32 + ULID_ALPHABET.indexOf(id[i]!)
+  return time
 }
 
 function summary(revision: MemoRevision): MemoRevisionSummary {
@@ -70,6 +96,8 @@ function recordOf(raw: string, key: string, id: string): RecordFile {
 }
 
 export class MemoHistory {
+  private readonly latestCache = new Map<string, LatestRevisionMeta>()
+
   constructor(private readonly root: string, private readonly now = () => Date.now()) {}
 
   private path(id: string, revision = '') {
@@ -77,36 +105,100 @@ export class MemoHistory {
     return insideRoot(this.root, joinRel(`.history/${memoKey(id)}`, revision))
   }
 
-  private async entries(id: string): Promise<RecordFile[]> {
+  /** ULID 시간순 내림차순으로 이력 디렉터리 목록을 반환한다. */
+  private async listRevisionDirs(id: string): Promise<string[]> {
     const folder = await this.path(id)
     const entries = await readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return []
       throw error
     })
-    const out: RecordFile[] = []
+    const dirs: string[] = []
     for (const entry of entries) {
       if (!isUlid(entry.name)) continue
       if (entry.isSymbolicLink()) throw new MemoError('unreadable', '수정 이력의 심볼릭 링크는 읽을 수 없습니다')
-      if (!entry.isDirectory()) continue
-      out.push(await this.read(id, entry.name))
+      if (entry.isDirectory()) dirs.push(entry.name)
     }
-    return out.sort((a, b) => b.revision.savedAt.localeCompare(a.revision.savedAt) || b.revision.id.localeCompare(a.revision.id))
+    return dirs.sort((a, b) => b.localeCompare(a))
+  }
+
+  private async entries(id: string): Promise<Array<{ record: RecordFile; stamp: FileStamp }>> {
+    const dirs = await this.listRevisionDirs(id)
+    const out = await mapLimit(dirs, HISTORY_CONCURRENCY, (revision) => this.readWithStamp(id, revision))
+    return out.sort((a, b) => b.record.revision.savedAt.localeCompare(a.record.revision.savedAt) || b.record.revision.id.localeCompare(a.record.revision.id))
+  }
+
+  private async readWithStamp(id: string, revision: string): Promise<{ record: RecordFile; stamp: FileStamp }> {
+    const key = memoKey(id)
+    try {
+      const folder = await this.path(id, revision)
+      const path = await insideRoot(this.root, join(folder, 'revision.json'))
+      const info = await lstat(path).catch(() => null)
+      if (!info) throw new MemoError('not_found', '수정 이력을 찾을 수 없습니다')
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 9_000_000) throw new MemoError('unreadable', '수정 이력을 읽을 수 없습니다')
+      const record = recordOf(await readFile(path, 'utf8'), key, revision)
+      return { record, stamp: stampOf(info) }
+    } catch (error) {
+      if (this.latestCache.get(key)?.id === revision) this.latestCache.delete(key)
+      throw error
+    }
   }
 
   private async read(id: string, revision: string): Promise<RecordFile> {
-    const folder = await this.path(id, revision)
-    const path = await insideRoot(this.root, join(folder, 'revision.json'))
-    const info = await lstat(path).catch(() => null)
-    if (!info) throw new MemoError('not_found', '수정 이력을 찾을 수 없습니다')
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 9_000_000) throw new MemoError('unreadable', '수정 이력을 읽을 수 없습니다')
-    return recordOf(await readFile(path, 'utf8'), memoKey(id), revision)
+    return (await this.readWithStamp(id, revision)).record
+  }
+
+  private metaFrom(record: RecordFile, stamp: FileStamp): LatestRevisionMeta {
+    return {
+      id: record.revision.id,
+      savedAt: record.revision.savedAt,
+      savedAtMs: Date.parse(record.revision.savedAt),
+      fingerprint: fingerprint(record.revision),
+      stamp,
+    }
+  }
+
+  /**
+   * 최신 1건의 메타(`{ id, savedAt, fingerprint }`)만 조회한다.
+   * 캐시가 최신 ULID 및 파일 stat과 일치하면 `revision.json` 읽기·파싱을 생략한다.
+   */
+  private async latest(id: string): Promise<{ latest: LatestRevisionMeta | null; dirs: string[] }> {
+    const key = memoKey(id)
+    const dirs = await this.listRevisionDirs(id)
+    if (!dirs.length) {
+      this.latestCache.delete(key)
+      return { latest: null, dirs }
+    }
+
+    const topTimePrefix = dirs[0]!.slice(0, 10)
+    const cached = this.latestCache.get(key)
+    // 같은 밀리초에 강제 기록된 ULID는 무작위 접미사 순서가 역전될 수 있으므로 동일 시각 접두사 내 캐시 ID를 우선 확인한다.
+    if (cached && cached.id.slice(0, 10) === topTimePrefix && dirs.includes(cached.id)) {
+      const folder = await this.path(id, cached.id)
+      const recordPath = await insideRoot(this.root, join(folder, 'revision.json'))
+      const info = await lstat(recordPath).catch(() => null)
+      if (info && info.isFile() && !info.isSymbolicLink() && sameStamp(cached.stamp, info)) {
+        return { latest: cached, dirs }
+      }
+      this.latestCache.delete(key)
+    }
+
+    const newestId = dirs[0]!
+    const loaded = await this.readWithStamp(id, newestId)
+    const meta = this.metaFrom(loaded.record, loaded.stamp)
+    this.latestCache.set(key, meta)
+    return { latest: meta, dirs }
   }
 
   async list(id: string): Promise<MemoRevisionSummary[]> {
-    const records = await this.entries(id)
+    const key = memoKey(id)
+    const loaded = await this.entries(id)
+    const records = loaded.map((item) => item.record)
     await this.prune(id, records)
-    return records.filter((r) => Date.parse(r.revision.savedAt) >= this.now() - HISTORY_RETENTION_MS)
-      .slice(0, HISTORY_LIMIT).map((r) => summary(r.revision))
+    const cutoff = this.now() - HISTORY_RETENTION_MS
+    const kept = loaded.filter((item) => Date.parse(item.record.revision.savedAt) >= cutoff).slice(0, HISTORY_LIMIT)
+    if (kept.length) this.latestCache.set(key, this.metaFrom(kept[0]!.record, kept[0]!.stamp))
+    else this.latestCache.delete(key)
+    return kept.map((item) => summary(item.record.revision))
   }
 
   async get(id: string, revision: string): Promise<MemoRevision> {
@@ -117,6 +209,7 @@ export class MemoHistory {
 
   /** 영구 삭제가 끝나고 같은 ID의 활성/휴지통 메모가 없을 때만 호출한다. */
   async remove(id: string) {
+    this.latestCache.delete(memoKey(id))
     await rm(await this.path(id), { recursive: true, force: true })
   }
 
@@ -156,6 +249,7 @@ export class MemoHistory {
         }
         if (Date.parse(record.revision.savedAt) < now - HISTORY_RETENTION_MS) {
           await rm(revisionFolder, { recursive: true, force: true })
+          this.latestCache.delete(bucket.name)
           removed++
         }
       }
@@ -164,22 +258,57 @@ export class MemoHistory {
   }
 
   private async prune(id: string, records: RecordFile[]) {
-    for (const [index, record] of records.entries()) {
-      if (index >= HISTORY_LIMIT || Date.parse(record.revision.savedAt) < this.now() - HISTORY_RETENTION_MS) {
-        await rm(await this.path(id, record.revision.id), { recursive: true, force: true })
-      }
+    const cutoff = this.now() - HISTORY_RETENTION_MS
+    const toRemove = records.filter((record, index) => index >= HISTORY_LIMIT || Date.parse(record.revision.savedAt) < cutoff)
+    if (!toRemove.length) return
+    await mapLimit(toRemove, HISTORY_CONCURRENCY, async (record) => {
+      await rm(await this.path(id, record.revision.id), { recursive: true, force: true })
+    })
+  }
+
+  /** 새 스냅샷을 기록한 직후에만 호출: 상한 초과분과 만료 후보만 정리한다. */
+  private async pruneAfterWrite(id: string, newestId: string, previousDirs: readonly string[], now: number) {
+    const allDirs = [newestId, ...previousDirs.filter((dir) => dir !== newestId)]
+    const cutoff = now - HISTORY_RETENTION_MS
+    const excess = allDirs.slice(HISTORY_LIMIT)
+    const remaining = allDirs.slice(0, HISTORY_LIMIT)
+    const expiredCandidates = remaining.filter((dir) => dir !== newestId && ulidTimeMs(dir) < cutoff)
+
+    const toRemove = [...excess]
+    if (expiredCandidates.length) {
+      const checked = await mapLimit(expiredCandidates, HISTORY_CONCURRENCY, async (dir) => {
+        try {
+          const record = await this.read(id, dir)
+          return Date.parse(record.revision.savedAt) < cutoff ? dir : null
+        } catch (error) {
+          if (error instanceof MemoError && (error.code === 'unreadable' || error.code === 'not_found')) return null
+          throw error
+        }
+      })
+      for (const dir of checked) if (dir) toRemove.push(dir)
     }
+
+    if (!toRemove.length) return
+    await mapLimit(toRemove, HISTORY_CONCURRENCY, async (dir) => {
+      await rm(await this.path(id, dir), { recursive: true, force: true })
+    })
   }
 
   async capture(id: string, input: MemoInput, folder: string, force = false) {
-    const records = await this.entries(id)
-    await this.prune(id, records)
-    const newest = records.find((r) => Date.parse(r.revision.savedAt) >= this.now() - HISTORY_RETENTION_MS)
-    if (newest && (fingerprint(newest.revision) === fingerprint(input)
-      || !force && this.now() - Date.parse(newest.revision.savedAt) < HISTORY_GROUP_MS)) return
+    const now = this.now()
+    const { latest, dirs } = await this.latest(id)
+    const currentFingerprint = fingerprint(input)
+    if (
+      latest
+      && latest.savedAtMs >= now - HISTORY_RETENTION_MS
+      && (latest.fingerprint === currentFingerprint || (!force && now - latest.savedAtMs < HISTORY_GROUP_MS))
+    ) {
+      return
+    }
+
     const revision: MemoRevision = {
       title: input.title, content: input.content, date: input.date, dateEnd: input.dateEnd, tags: input.tags ?? [],
-      id: ulid(this.now()), savedAt: new Date(this.now()).toISOString(), contentLength: input.content.length,
+      id: ulid(now), savedAt: new Date(now).toISOString(), contentLength: input.content.length,
     }
     const target = await this.path(id, revision.id)
     const parent = await this.path(id)
@@ -221,9 +350,18 @@ export class MemoHistory {
         }
         assets.push(copy)
       }
-      await writeAtomic(join(staging, 'revision.json'), JSON.stringify({ version: 1, memo: memoKey(id), revision, assets } satisfies RecordFile))
+      const recordPath = join(staging, 'revision.json')
+      await writeAtomic(recordPath, JSON.stringify({ version: 1, memo: memoKey(id), revision, assets } satisfies RecordFile))
       await rename(staging, target)
-      await this.prune(id, [{ version: 1, memo: memoKey(id), revision, assets }, ...records])
+      const finalInfo = await lstat(join(target, 'revision.json'))
+      this.latestCache.set(memoKey(id), {
+        id: revision.id,
+        savedAt: revision.savedAt,
+        savedAtMs: now,
+        fingerprint: currentFingerprint,
+        stamp: stampOf(finalInfo),
+      })
+      await this.pruneAfterWrite(id, revision.id, dirs, now)
     } catch (error) {
       await rm(staging, { recursive: true, force: true })
       throw error

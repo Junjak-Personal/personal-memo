@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import * as fsPromises from 'node:fs/promises'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +11,8 @@ import { templateAssetPath } from './template-assets'
 import { imageRefs } from './image-refs'
 import { MemoStore } from './store'
 import { MemoTemplates, templateFolderInput, templateNameInput, templateSaveInput, TEMPLATE_STAGING_MAX_AGE } from './templates'
+
+vi.mock('node:fs/promises', { spy: true })
 
 let root: string
 let store: MemoStore
@@ -235,5 +238,28 @@ describe('내 템플릿', () => {
     expect(() => templateNameInput({ name: 'x\ny' })).toThrow()
     expect(() => templateFolderInput({ folder: [] })).toThrow()
     expect(templateFolderInput({ folder: '' })).toBe('')
+  })
+  it('반복 list() 는 메타 캐시를 사용해 template.json 을 다시 읽지 않고 쓰기·삭제 시 갱신한다', async () => {
+    const memo = await create()
+    const first = await store.saveTemplate(memo.id, '양식 1', memo.version)
+    const second = await store.saveTemplate(memo.id, '양식 2', memo.version)
+
+    const readSpy = vi.mocked(fsPromises.readFile)
+    readSpy.mockClear()
+    const listed = await store.templateList()
+    expect(listed.map(t => t.id).sort()).toEqual([first.id, second.id].sort())
+    expect(readSpy).not.toHaveBeenCalled()
+
+    await store.renameTemplate(first.id, '바뀐 양식')
+    readSpy.mockClear()
+    const renamed = await store.templateList()
+    expect(renamed.find(t => t.id === first.id)?.name).toBe('바뀐 양식')
+    expect(readSpy).not.toHaveBeenCalled()
+
+    await store.removeTemplate(second.id)
+    readSpy.mockClear()
+    const afterRemove = await store.templateList()
+    expect(afterRemove.map(t => t.id)).toEqual([first.id])
+    expect(readSpy).not.toHaveBeenCalled()
   })
 })

@@ -3,20 +3,25 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { MemoError } from './errors'
+import { DEFAULT_SCAN_TTL_MS } from './scan'
 import { MemoStore } from './store'
 
 let root: string
 let store: MemoStore
+let scanNow: number
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'memo-store-'))
-  store = new MemoStore(join(root, 'memos'))
+  scanNow = 1_000_000
+  store = new MemoStore(join(root, 'memos'), { now: () => scanNow })
   await mkdir(join(root, 'memos'))
   await store.init()
 })
+
+const expireScanTtl = () => { scanNow += DEFAULT_SCAN_TTL_MS + 1 }
 
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
@@ -150,6 +155,7 @@ describe('생성·수정', () => {
   it('같은 id 를 가진 복사본은 경로 id 로 갈리고, 저장하면 새 id 를 받는다', async () => {
     const memo = await store.create({ ...input('원본'), folder: '' })
     await externalWrite('원본 사본.md', await readFile(memos(memo.path), 'utf8'))
+    expireScanTtl()
     const tree = await store.tree()
     const copy = tree.memos.find((m) => m.path === '원본 사본.md')!
     expect(copy.id).toBe('p:원본 사본.md')
@@ -187,9 +193,11 @@ describe('재스캔', () => {
   it('밖에서 추가·수정·삭제한 파일이 다음 요청에 보인다', async () => {
     const memo = await store.create({ ...input('하나'), folder: '' })
     await externalWrite('둘.md', '---\ntitle: 둘\n---\n\n찾을단어\n')
+    expireScanTtl()
     expect((await store.tree()).memos.map((m) => m.title).sort()).toEqual(['둘', '하나'])
     expect((await store.search('찾을단어')).map((h) => h.title)).toEqual(['둘'])
     await rm(memos(memo.path))
+    expireScanTtl()
     expect((await store.tree()).memos.map((m) => m.title)).toEqual(['둘'])
   })
 
@@ -676,6 +684,7 @@ describe('외부 공개 (public)', () => {
     await store.setPublic(memo.id, true)
     const raw = await readFile(memos('글.md'), 'utf8')
     await externalWrite('글.md', raw.replace('처음', '밖에서 고침'))
+    expireScanTtl()
     expect((await store.publicMemo(memo.id)).content).toBe('밖에서 고침\n')
   })
 
@@ -768,6 +777,7 @@ describe('순서 (.order.json)', () => {
     await writeFile(memos('업무/.order.json'), '{ 깨짐')
     expect((await store.tree()).orders).toEqual({})
     await writeFile(memos('.order.json'), JSON.stringify({ folders: ['업무', 3, '업무'], todos: 'x' }))
+    expireScanTtl()
     expect((await store.tree()).orders['']).toEqual({ folders: ['업무'], memos: [] })
   })
 

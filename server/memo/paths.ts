@@ -12,6 +12,28 @@ export const ASSETS_DIR = 'assets'
 
 const MAX_SEGMENT = 100
 const MAX_TITLE_FILE = 120
+const MAX_REAL_BASE_CACHE = 256
+
+/**
+ * 불변 저장소 루트의 realpath 캐시.
+ * 대상 경로(probe)는 호출마다 lstat + realpath로 검증해 심볼릭 링크 탈출을 계속 차단한다.
+ */
+const realBaseCache = new Map<string, Promise<string>>()
+
+function resolveRealBase(base: string): Promise<string> {
+  const cached = realBaseCache.get(base)
+  if (cached) return cached
+  if (realBaseCache.size >= MAX_REAL_BASE_CACHE) {
+    const oldest = realBaseCache.keys().next().value
+    if (oldest !== undefined) realBaseCache.delete(oldest)
+  }
+  const pending = realpath(base).catch((error) => {
+    realBaseCache.delete(base)
+    throw error
+  })
+  realBaseCache.set(base, pending)
+  return pending
+}
 
 /**
  * 폴더 경로 검사. `''` 는 최상위.
@@ -42,7 +64,9 @@ export async function insideRoot(root: string, rel: string) {
   const target = resolve(base, rel)
   if (target !== base && !target.startsWith(base + sep)) throw new MemoError('bad_request', '경로가 저장소 밖을 가리킵니다')
 
-  const realBase = await realpath(base)
+  const realBase = await resolveRealBase(base)
+  if (target === base) return target
+
   let probe = target
   for (;;) {
     try {

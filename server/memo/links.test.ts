@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MemoStore } from './store'
+import { DEFAULT_SCAN_TTL_MS } from './scan'
 import { MemoNavigationStore } from './navigation'
 import { withStableMemoId } from './links'
 import { parseMemo } from './file'
@@ -10,14 +11,17 @@ import { memoLinkHref } from '../../shared/utils/memo-links'
 
 let root: string
 let store: MemoStore
+let scanNow: number
 const input = (title: string, content = '') => ({ title, content, date: null, dateEnd: null, folder: '' })
 const ID = '01M5D265Y7R61BQEFWDT6RA27E'
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'memo-links-'))
-  store = new MemoStore(root)
+  scanNow = 1_000_000
+  store = new MemoStore(root, { now: () => scanNow })
   await store.init()
 })
+const expireScanTtl = () => { scanNow += DEFAULT_SCAN_TTL_MS + 1 }
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
 describe('영구 링크 대상', () => {
@@ -68,6 +72,7 @@ describe('영구 링크 대상', () => {
   it('외부 중복 ID 파일을 연결해도 원본 메모 ID를 빼앗지 않는다', async () => {
     const memo = await store.create(input('원본'))
     await writeFile(join(root, '중복.md'), await readFile(join(root, memo.path)))
+    expireScanTtl()
     const tree = await store.tree()
     const duplicate = tree.memos.find(row => row.path === '중복.md')!
     expect(duplicate.id).toBe('p:중복.md')
@@ -91,6 +96,7 @@ describe('영구 링크 대상', () => {
   it('새 ID로 별표·기존 방문 순서를 이전하되 실제로 방문하지 않은 대상을 추가하지 않는다', async () => {
     const another = await store.create(input('다른 메모'))
     await writeFile(join(root, '외부.md'), '외부 본문')
+    expireScanTtl()
     const navigation = new MemoNavigationStore(root, async () => (await store.tree()).memos)
     await navigation.favorite('p:외부.md', true)
     await navigation.opened(another.id)
@@ -101,6 +107,7 @@ describe('영구 링크 대상', () => {
   it('승격 중 도착한 다른 방문 기록이 아직 이전하지 않은 별표·방문 순서를 지우지 못한다', async () => {
     const another = await store.create(input('다른 메모'))
     await writeFile(join(root, '외부.md'), '외부 본문')
+    expireScanTtl()
     const navigation = new MemoNavigationStore(root, async () => (await store.tree()).memos)
     await navigation.favorite('p:외부.md', true)
     await navigation.opened('p:외부.md')

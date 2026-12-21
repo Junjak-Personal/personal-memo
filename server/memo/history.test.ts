@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
+import * as fsPromises from 'node:fs/promises'
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ulid } from '../../shared/utils/ulid'
 import { MemoHistory, HISTORY_GROUP_MS, HISTORY_LIMIT, HISTORY_RETENTION_MS } from './history'
 import { MemoStore } from './store'
+
+vi.mock('node:fs/promises', { spy: true })
 
 let root: string
 let store: MemoStore
@@ -17,7 +20,7 @@ beforeEach(async () => {
   store = new MemoStore(root)
   await store.init()
 })
-afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+afterEach(async () => { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }) })
 const bucket = (id: string) => join(root, '.history', createHash('sha256').update(id).digest('hex'))
 
 describe('수정 이력 저장과 복원', () => {
@@ -339,4 +342,56 @@ it('HTML 표 이미지를 이력에 보관하고 GC 뒤 복원하며 코드 예�
   expect(await readFile(join(root, src))).toEqual(PNG)
   expect(await readFile(join(root, src.replace('.png', '.orig.png')))).toEqual(PNG)
   expect(restored.content).toContain(`\`<img src="${image.src}">\``)
+})
+
+describe('MemoHistory 최신 메타 캐시와 조건부 prune', () => {
+  it('이력이 많아도 5분 내 자동저장은 캐시를 재사용해 revision.json 읽기·prune 을 생략한다', async () => {
+    let clock = Date.parse('2026-10-01T00:00:00Z')
+    const history = new MemoHistory(root, () => clock)
+    for (let i = 0; i < 20; i++) {
+      clock += HISTORY_GROUP_MS
+      await history.capture('memo-cache', input(`제목 ${i}`, `내용 ${i}`), '')
+    }
+
+    const readSpy = vi.mocked(fsPromises.readFile)
+    const rmSpy = vi.mocked(fsPromises.rm)
+    readSpy.mockClear()
+    rmSpy.mockClear()
+
+    // 5분 이내 연속 저장 — 최신 메타 캐시 적중으로 revision.json 읽기 0회, prune 0회
+    clock += 10_000
+    await history.capture('memo-cache', input('제목 19 수정', '내용 19 수정'), '')
+    clock += 10_000
+    await history.capture('memo-cache', input('제목 19 수정2', '내용 19 수정2'), '')
+    expect(readSpy).not.toHaveBeenCalled()
+    expect(rmSpy).not.toHaveBeenCalled()
+
+    // 5분 경과 후 동일 스냅샷도 캐시 적중으로 읽기 0회, 기록 0회
+    clock += HISTORY_GROUP_MS
+    await history.capture('memo-cache', input('제목 19', '내용 19'), '')
+    expect(readSpy).not.toHaveBeenCalled()
+    expect(rmSpy).not.toHaveBeenCalled()
+
+    // 콜드 캐시(새 인스턴스)에서도 전체 20건이 아니라 최신 1건의 revision.json 만 읽는다
+    const cold = new MemoHistory(root, () => clock)
+    await cold.capture('memo-cache', input('제목 19', '내용 19'), '')
+    const revisionReads = readSpy.mock.calls.filter(([p]) => String(p).endsWith('revision.json'))
+    expect(revisionReads).toHaveLength(1)
+  })
+
+  it('삭제·만료 정리 후 캐시를 무효화해 다음 capture 가 새 스냅샷을 정상 기록한다', async () => {
+    let clock = Date.parse('2026-10-01T00:00:00Z')
+    const history = new MemoHistory(root, () => clock)
+    await history.capture('memo-inv', input('첫 글', '본문'), '')
+    await history.remove('memo-inv')
+    // 5분 이내라도 삭제 후에는 캐시가 비어 있어 즉시 새 스냅샷을 기록한다
+    await history.capture('memo-inv', input('첫 글', '본문'), '')
+    expect(await history.list('memo-inv')).toHaveLength(1)
+
+    // 만료 정리 후에도 캐시가 무효화된다
+    clock += HISTORY_RETENTION_MS + 1000
+    expect(await history.purgeExpired(clock)).toBe(1)
+    await history.capture('memo-inv', input('첫 글', '본문'), '')
+    expect(await history.list('memo-inv')).toHaveLength(1)
+  })
 })

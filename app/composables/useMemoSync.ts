@@ -1,11 +1,11 @@
-import { listDrafts } from '~/utils/memo-drafts'
-import { createMemoRefresh } from '~/utils/memo-refresh'
+import { createDraftMetaStore, isDraftChangeDetail, listDrafts } from '~/utils/memo-drafts'
+import type { DraftMetaSnapshot, MemoDraftChangeDetail, MemoDraftMeta } from '~/utils/memo-drafts'
+import { createMemoRefresh, memoEtags } from '~/utils/memo-refresh'
 import type { MemoRefreshState } from '~/utils/memo-refresh'
-import type { MemoDraft } from '~/utils/memo-drafts'
 import { screenScope } from '~/utils/last-screen'
 
 const controllers = new WeakMap<object, ReturnType<typeof createMemoRefresh>>()
-type PendingMemo = Pick<MemoDraft, 'id' | 'source' | 'review' | 'conflict'> & Pick<MemoDraft['input'], 'title'>
+const draftStores = new WeakMap<object, ReturnType<typeof createDraftMetaStore>>()
 
 export function useMemoSync() {
   const app = useNuxtApp()
@@ -16,7 +16,7 @@ export function useMemoSync() {
   const online = useState('memo-online', () => typeof navigator === 'undefined' || navigator.onLine !== false)
   const pendingDrafts = useState('memo-pending-drafts', () => 0)
   const conflicts = useState('memo-conflict-drafts', () => 0)
-  const pendingItems = useState<PendingMemo[]>('memo-pending-items', () => [])
+  const pendingItems = useState<MemoDraftMeta[]>('memo-pending-items', () => [])
   let controller = controllers.get(app)
   if (!controller) {
     controller = createMemoRefresh({
@@ -30,11 +30,29 @@ export function useMemoSync() {
     })
     controllers.set(app, controller)
   }
-  function updateDrafts() {
-    const drafts = listDrafts()
-    pendingDrafts.value = drafts.length
-    conflicts.value = drafts.filter(draft => draft.conflict).length
-    pendingItems.value = drafts.map(({ id, input, source, review, conflict }) => ({ id, title: input.title, source, review, conflict }))
+  let draftStore = draftStores.get(app)
+  if (!draftStore) {
+    draftStore = createDraftMetaStore(listDrafts)
+    draftStores.set(app, draftStore)
   }
-  return { state, online, pendingDrafts, pendingItems, conflicts, refresh: controller.refresh, reset: controller.reset, updateDrafts }
+  function commitDraftSnapshot(snapshot: DraftMetaSnapshot) {
+    pendingDrafts.value = snapshot.pendingDrafts
+    conflicts.value = snapshot.conflicts
+    pendingItems.value = snapshot.pendingItems
+  }
+  function updateDrafts(detail?: MemoDraftChangeDetail) {
+    commitDraftSnapshot(detail ? draftStore!.apply(detail) : draftStore!.sync())
+  }
+  function ensureDrafts() {
+    if (!draftStore!.isHydrated()) commitDraftSnapshot(draftStore!.sync())
+  }
+  function handleDraftEvent(event: Event) {
+    const detail = 'detail' in event ? (event as CustomEvent<unknown>).detail : undefined
+    updateDrafts(isDraftChangeDetail(detail) ? detail : { kind: 'sync' })
+  }
+  function reset() {
+    memoEtags.clear()
+    controller!.reset()
+  }
+  return { state, online, pendingDrafts, pendingItems, conflicts, refresh: controller.refresh, reset, updateDrafts, ensureDrafts, handleDraftEvent }
 }

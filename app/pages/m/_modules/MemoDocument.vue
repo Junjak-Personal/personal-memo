@@ -23,7 +23,8 @@ import { memoExtensions } from '~/utils/editor-extensions'
 import { MemoBlockSelection } from '~/utils/editor-interactions'
 import { MemoOutlineExtension } from '~/utils/memo-outline'
 import { createDrawing, drawingMarkdown, type DrawingSize } from '~/utils/memo-drawing'
-import { type MemoDraft, markDraftConflict, notifyMemoSaved, removeDraft, removeSavedDraft, writeDraft } from '~/utils/memo-drafts'
+import { type MemoDraft, markDraftConflict, notifyDraftRemoved, notifyDraftUpserted, notifyMemoSaved, removeDraft, removeSavedDraft, writeDraft } from '~/utils/memo-drafts'
+import { checkActiveMemoRefresh, defaultMemoRawFetcher, memoEtags } from '~/utils/memo-refresh'
 import { AttachmentDownload, AttachmentUpload } from './editor/AttachmentUploadExtension'
 import { ImageUpload } from './editor/ImageUploadExtension'
 import { blockHandleOptions, blockHandleUi } from './editor/drag-handle-options'
@@ -51,7 +52,7 @@ import MemoSourceDialog from './MemoSourceDialog.vue'
 import MemoListToolbar from './editor/MemoListToolbar.vue'
 import MemoPasteMenu from './editor/MemoPasteMenu.vue'
 import BlockProperties from './editor/BlockProperties.vue'
-import { canonicalMarkdown, shouldSaveMarkdown, type SaveState, useMemoAutosave } from './useMemoAutosave'
+import { canonicalMarkdown, createMarkdownComparator, type SaveState, useMemoAutosave } from './useMemoAutosave'
 import { useMemoImages } from './useMemoImages'
 import { useNativeBridge } from './useNativeBridge'
 
@@ -86,7 +87,7 @@ const { data: memo, error } = await useAsyncData(
    * 이전 화면의 데이터를 나눠 쓰고 새로 받지 않는다 (폴더를 옮긴 뒤에도 옛 폴더·이미지 주소가 나왔다 — 2026-10-16 실측)
    */
   `memo-${openingMemoId}#${openingReloadTick}`,
-  () => $fetch<Memo>(`/api/memos/${encodeURIComponent(props.memoId)}`, { timeout: 15_000 }),
+  () => memoEtags.fetchFull(props.memoId, defaultMemoRawFetcher(), 15_000),
   // 열 때마다 서버에서 새로 받는다 — 옮기거나 밖에서 고친 뒤 다시 세울 때 옛 내용이 나오면 안 된다
   { getCachedData: () => undefined },
 )
@@ -129,12 +130,12 @@ const sourceDraft = shallowRef<MemoDraft | null>(null)
 const sourceStored = ref(true)
 let sourceRequest: Promise<boolean> | null = null
 let alive = true
+let editRevision = 0
 const remoteChanged = ref(false)
 const remoteChecking = ref(false)
 const remoteChangeMessage = '다른 곳에서 메모가 바뀌었습니다'
 const formatChangeMessage = '앱에서 저장하면 문서 형식이 바뀝니다'
 const blockProperties = useTemplateRef<{ show: () => void }>('blockProperties')
-const mobileBlockProperties = useTemplateRef<{ show: () => void }>('mobileBlockProperties')
 /** 원본 보기 창에 띄울 원본 주소 */
 const originalUrl = ref<string | null>(null)
 /** 원본 보기 — 화면에 맞춤 / 원래 크기 (확대가 막혀 있어서 원래 크기로 보고 밀어서 본다) */
@@ -143,6 +144,22 @@ const originalFit = ref(true)
 const folder = memo.value?.folder ?? ''
 /** 터치 화면에서는 글자 말풍선 툴바를 끈다 — iOS 복사/붙여넣기 메뉴와 같은 자리에 겹친다 (설계문서 §7.3) */
 const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+/** PC/모바일 헤더 툴바를 활성 뷰포트에만 1개 마운트해 숨겨진 중복 리스너·dry-run을 막는다 */
+const desktopMedia = window.matchMedia('(min-width: 1024px)')
+const isDesktop = ref(desktopMedia.matches)
+function onDesktopMediaChange(event: MediaQueryListEvent) {
+  isDesktop.value = event.matches
+}
+const editorInstance = computed(() => editorRef.value?.editor)
+const memoImageToolbarItems = computed(() =>
+  editorInstance.value ? imageToolbarItems(editorInstance.value, { showOriginal, editProperties: editBlockProperties }) : [],
+)
+const memoTableToolbarItems = computed(() =>
+  editorInstance.value ? tableToolbarItems(editorInstance.value) : [],
+)
+const memoDragHandleItems = computed(() =>
+  editorInstance.value ? dragHandleItems(editorInstance.value, selectedNode.value) : [],
+)
 const autosave = memo.value
   ? useMemoAutosave({
       memo: memo.value,
@@ -225,6 +242,7 @@ onMounted(() => {
   if (top === 0) rootRef.value?.closest('[data-slot="body"]')?.scrollTo({ top })
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('beforeunload', beforeUnload)
+  desktopMedia.addEventListener('change', onDesktopMediaChange)
   finishEditorOpening(top)
   if (!error.value && memo.value && !memo.value.unreadable) void navigation.recordOpened(memo.value.id)
   if (error.value || !memo.value || !autosave) startup.memoReady(openingMemoId)
@@ -241,6 +259,7 @@ onBeforeUnmount(() => {
   if (titleTimer) clearTimeout(titleTimer)
   document.removeEventListener('visibilitychange', onVisibility)
   window.removeEventListener('beforeunload', beforeUnload)
+  desktopMedia.removeEventListener('change', onDesktopMediaChange)
 })
 
 /** 「저장 안 하고 이동」 을 골랐다 — 다시 막지 않는다 */
@@ -297,8 +316,11 @@ async function leaveWithoutSaving(path: string) {
 }
 
 function onVisibility() {
-  // 앱이 뒤로 가거나 탭을 바꾸면 기다리지 않고 저장한다
-  if (document.visibilityState === 'hidden' && !discarding && !sourceOpen.value) void flushAll()
+  // 앱이 뒤로 가거나 탭을 바꾸면 기다리지 않고 초안을 동기 기록한 뒤 저장한다
+  if (document.visibilityState === 'hidden' && !discarding && !sourceOpen.value) {
+    if (autosave && saveState.value.status !== 'saved') autosave.preserveDraft({ title: title.value }, { immediate: true })
+    void flushAll()
+  }
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
@@ -307,7 +329,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
     return
   }
   if (!autosave || discarding || saveState.value.status === 'saved') return
-  if (!autosave.preserveDraft({ title: title.value })) {
+  if (!autosave.preserveDraft({ title: title.value }, { immediate: true })) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -320,13 +342,28 @@ async function refreshCurrentMemo(manual: boolean) {
   if (!manual && saveState.value.status !== 'saved') return true
   const id = autosave.currentId()
   const version = autosave.currentVersion()
-  const snapshot = JSON.stringify({ title: title.value, content: content.value, date: date.value, dateEnd: dateEnd.value, tags: tags.value })
   remoteChecking.value = true
   try {
-    const fresh = await $fetch<Memo>(`/api/memos/${encodeURIComponent(id)}`, { timeout: 15_000 })
-    if (!alive || !activeMemo.isOpen(id) || id !== autosave.currentId() || version !== autosave.currentVersion() || snapshot !== JSON.stringify({ title: title.value, content: content.value, date: date.value, dateEnd: dateEnd.value, tags: tags.value }) || saveState.value.status !== 'saved') return !manual
-    remoteChanged.value = fresh.version !== version || fresh.folder !== currentFolder.value
-    if (manual && remoteChanged.value) {
+    const result = await checkActiveMemoRefresh({
+      id,
+      version,
+      folder: currentFolder.value,
+      getEditRevision: () => editRevision,
+      isStillValid: (requestedRevision) =>
+        alive
+        && activeMemo.isOpen(id)
+        && id === autosave.currentId()
+        && version === autosave.currentVersion()
+        && requestedRevision === editRevision
+        && saveState.value.status === 'saved',
+    })
+    if (result.kind === 'stale') return !manual
+    if (result.kind === 'not-modified' || result.kind === 'unchanged') {
+      if (remoteChanged.value) remoteChanged.value = false
+      return true
+    }
+    remoteChanged.value = true
+    if (manual) {
       const panel = rootRef.value?.closest('[data-slot="body"]')
       if (panel) reloadScroll.value = { memoId: id, tick: activeMemo.tick.value + 1, top: panel.scrollTop }
       activeMemo.reload()
@@ -344,17 +381,18 @@ async function openSource() {
   sourceError.value = ''
   const blockedFormat = autosave.state.value.status === 'format'
   commitTitle()
+  if (blockedFormat) autosave.preserveDraft({ title: title.value }, { immediate: true })
   if (!blockedFormat && !(await flushAll())) {
     toast.add({ color: 'warning', title: '저장 상태를 확인한 뒤 원문 편집을 열어 주세요.' })
     sourceOpening.value = false
     return
   }
-  const snapshot = JSON.stringify({ title: title.value, content: content.value, date: date.value, dateEnd: dateEnd.value, tags: tags.value })
+  const requestedRevision = editRevision
   autosave.pause()
   try {
-    const fresh = await $fetch<Memo>(`/api/memos/${encodeURIComponent(autosave.currentId())}`, { timeout: 15_000 })
+    const fresh = await memoEtags.fetchFull(autosave.currentId(), defaultMemoRawFetcher(), 15_000)
     if (!alive || !activeMemo.isOpen(autosave.currentId())) return
-    if (snapshot !== JSON.stringify({ title: title.value, content: content.value, date: date.value, dateEnd: dateEnd.value, tags: tags.value })) {
+    if (requestedRevision !== editRevision) {
       autosave.resume(); autosave.changed()
       toast.add({ title: '입력이 바뀌어 원문 열기를 멈췄습니다. 다시 시도하세요.' })
       return
@@ -371,15 +409,15 @@ function preserveSource(raw: string) {
   const current = sourceMemo.value
   if (!current) return
   if (raw === current.content) {
-    if (sourceDraft.value) removeSavedDraft(sourceDraft.value)
+    if (sourceDraft.value && removeSavedDraft(sourceDraft.value)) notifyDraftRemoved(sourceDraft.value.id)
     sourceDraft.value = null
     return
   }
   const draft: MemoDraft = { id: current.id, baseVersion: current.version, input: { title: current.title, content: raw, date: current.date, dateEnd: current.dateEnd, tags: current.tags }, savedAt: new Date().toISOString(), source: true }
   sourceDraft.value = draft
   sourceStored.value = writeDraft(draft)
-  if (!sourceStored.value) sourceError.value = '기기 저장소에 보관하지 못했습니다. 창을 닫기 전에 서버에 저장해 주세요.'
-  window.dispatchEvent(new Event('memo-drafts-changed'))
+  if (sourceStored.value) notifyDraftUpserted(draft)
+  else sourceError.value = '기기 저장소에 보관하지 못했습니다. 창을 닫기 전에 서버에 저장해 주세요.'
 }
 
 function saveSource(raw: string): Promise<boolean> {
@@ -398,7 +436,8 @@ async function submitSource(raw: string) {
   sourceError.value = ''
   try {
     const saved = await $fetch<Memo>(`/api/memos/${encodeURIComponent(draft.id)}`, { method: 'PUT', body: { ...draft.input, baseVersion: draft.baseVersion }, timeout: 15_000 })
-    removeSavedDraft(draft)
+    if (removeSavedDraft(draft)) notifyDraftRemoved(draft.id)
+    memoEtags.onSaved(saved.id, draft.id)
     notifyMemoSaved()
     if (!alive || !activeMemo.isOpen(draft.id)) return true
     onSaved(saved, sourceMemo.value)
@@ -411,7 +450,8 @@ async function submitSource(raw: string) {
     sourceError.value = apiStatus(error) === 409 ? '다른 곳에서 메모가 바뀌었습니다. 원문을 복사해 보관한 뒤 새로 불러와 비교하세요.' : apiMessage(error, '원문을 저장하지 못했습니다. 입력은 유지됩니다. 다시 시도하세요.')
     if (apiStatus(error) === 409) {
       sourceDraft.value = { ...draft, conflict: true }
-      markDraftConflict(draft)
+      const conflicted = markDraftConflict(draft)
+      if (conflicted) notifyDraftUpserted(conflicted)
       remoteChanged.value = true
     }
     return false
@@ -419,15 +459,14 @@ async function submitSource(raw: string) {
 }
 
 function discardSource() {
-  if (sourceDraft.value) removeSavedDraft(sourceDraft.value)
+  if (sourceDraft.value && removeSavedDraft(sourceDraft.value)) notifyDraftRemoved(sourceDraft.value.id)
   sourceDraft.value = null
   autosave?.resume()
-  if (autosave && saveState.value.status !== 'saved') autosave.preserveDraft({ title: title.value })
+  if (autosave && saveState.value.status !== 'saved') autosave.preserveDraft({ title: title.value }, { immediate: true })
 }
 
 function editBlockProperties() {
-  if (window.innerWidth < 1024) mobileBlockProperties.value?.show()
-  else blockProperties.value?.show()
+  blockProperties.value?.show()
 }
 
 function onSaved(saved: Memo, previous: Memo) {
@@ -451,6 +490,7 @@ function onSaved(saved: Memo, previous: Memo) {
 }
 
 let baseline: string | null = null
+const shouldSaveContent = createMarkdownComparator()
 
 /**
  * 에디터는 처음 뜰 때도 변경을 한 번 알린다(문서 끝에 빈 줄을 붙이는 등). 그건 사람의 수정이 아니다 —
@@ -462,9 +502,12 @@ function onContentChange(value: string) {
   if (baseline === null && editor?.markdown) {
     baseline = canonicalMarkdown(editor.markdown.serialize(editor.markdown.parse(memo.value?.content ?? '')))
   }
-  const changed = shouldSaveMarkdown(value, content.value, initial ? baseline : null)
+  const changed = shouldSaveContent(value, content.value, initial ? baseline : null)
   content.value = value
-  if (changed) autosave?.changed()
+  if (changed) {
+    editRevision++
+    autosave?.changed()
+  }
 }
 
 function openDrawingDialog(editor: Editor) {
@@ -503,6 +546,7 @@ const TITLE_DELAY_MS = 5000
 let titleTimer: ReturnType<typeof setTimeout> | null = null
 
 function onTitleInput() {
+  editRevision++
   autosave?.preserveDraft({ title: title.value })
   if (titleTimer) clearTimeout(titleTimer)
   titleTimer = setTimeout(commitTitle, TITLE_DELAY_MS)
@@ -539,17 +583,23 @@ function onTagsChange(value: string[]) {
   const next = cleanTags(value)
   const changed = !sameTags(next, tags.value)
   tags.value = next
-  if (changed) autosave?.changed()
+  if (changed) {
+    editRevision++
+    autosave?.changed()
+  }
 }
 
 function onDateChange(start: string | null, end: string | null) {
+  if (date.value === start && dateEnd.value === end) return
   date.value = start
   dateEnd.value = end
+  editRevision++
   autosave?.changed()
 }
 
 /** 보관해 둔 수정을 입력칸에 채운다. 에디터는 content 가 바뀌면 다시 그린다 */
 function applyDraft(draft: MemoDraft) {
+  editRevision++
   title.value = draft.input.title
   savedTitle.value = draft.input.title
   content.value = draft.input.content
@@ -577,7 +627,11 @@ function keepStaleDraft() {
 }
 
 function discardStaleDraft() {
-  if (staleDraft.value) removeDraft(staleDraft.value.id)
+  if (staleDraft.value) {
+    const id = staleDraft.value.id
+    removeDraft(id)
+    notifyDraftRemoved(id)
+  }
   staleDraft.value = null
 }
 
@@ -683,10 +737,9 @@ function showTableBubble({ editor, view, state }: MenuContext) {
       @update:model-value="onContentChange"
       @paste="onPaste"
     >
-      <Teleport to="#app-header-toolbar" defer>
-        <div v-if="!blockMoveActive" class="flex w-max items-center gap-1">
+      <Teleport v-if="!blockMoveActive && isDesktop" to="#app-header-toolbar" defer>
+        <div class="flex w-max items-center gap-1">
           <UEditorToolbar :editor="editor" :items="toolbarItems" />
-          <MemoListToolbar :editor="editor" :disabled="memo.unreadable || sourceOpen" />
           <MemoPasteMenu :editor="editor" :disabled="memo.unreadable || sourceOpen" />
           <BlockProperties ref="blockProperties" :editor="editor" :disabled="memo.unreadable || sourceOpen" />
         </div>
@@ -705,14 +758,14 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </MemoActions>
       </Teleport>
 
-      <!-- 좁은 화면의 브라우저(껍데기 밖)에서는 위 줄 가운데가 숨는다 — 툴바를 한 줄 아래로 내린다 -->
-      <Teleport v-if="!blockMoveActive" to="#app-header-secondary" defer>
+      <!-- 좁은 화면의 브라우저(껍데기 밖)에서는 위 줄 가운데가 숨는다 — 활성 뷰포트에만 툴바를 1개 마운트한다 -->
+      <Teleport v-if="!blockMoveActive && !isDesktop" to="#app-header-secondary" defer>
         <div class="overflow-x-auto border-b border-default px-2 py-1 lg:hidden">
           <div class="flex w-max items-center gap-1">
             <MemoListToolbar :editor="editor" :disabled="memo.unreadable || sourceOpen" />
             <UEditorToolbar v-if="!bridge.native" :editor="editor" :items="toolbarItems" />
             <MemoPasteMenu :editor="editor" :disabled="memo.unreadable || sourceOpen" />
-            <BlockProperties ref="mobileBlockProperties" :editor="editor" :disabled="memo.unreadable || sourceOpen" />
+            <BlockProperties ref="blockProperties" :editor="editor" :disabled="memo.unreadable || sourceOpen" />
           </div>
         </div>
       </Teleport>
@@ -885,9 +938,9 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </template>
       </UEditorToolbar>
 
-      <UEditorToolbar :editor="editor" :items="imageToolbarItems(editor, { showOriginal, editProperties: editBlockProperties })" layout="bubble" :should-show="showImageBubble" />
+      <UEditorToolbar :editor="editor" :items="memoImageToolbarItems" layout="bubble" :should-show="showImageBubble" />
 
-      <UEditorToolbar :editor="editor" :items="tableToolbarItems(editor)" layout="bubble" :should-show="showTableBubble" />
+      <UEditorToolbar :editor="editor" :items="memoTableToolbarItems" layout="bubble" :should-show="showTableBubble" />
 
       <UEditorEmojiMenu :editor="editor" :items="emojiItems" />
 
@@ -910,7 +963,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         <UDropdownMenu
           v-slot="{ open }"
           :modal="false"
-          :items="dragHandleItems(editor, selectedNode)"
+          :items="memoDragHandleItems"
           :content="{ side: 'left' }"
           :ui="{ content: 'w-48', label: 'text-xs' }"
           @update:open="editor.chain().setMeta('lockDragHandle', $event).run()"

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { canonicalMarkdown, shouldSaveMarkdown } from './useMemoAutosave'
+import { describe, expect, it, vi } from 'vitest'
+import { canonicalMarkdown, createMarkdownComparator, shouldSaveMarkdown } from './useMemoAutosave'
 
 describe('형식 바뀜 검사의 정규화', () => {
   it('모양만 다른 차이는 같게 본다', () => {
@@ -48,5 +48,23 @@ describe('블록 이동과 실행 취소의 자동 저장 판단', () => {
 
   it('최초 update여도 초기 기준과 다른 실제 변경이면 저장한다', () => {
     expect(shouldSaveMarkdown('수정된 문단', '<div>원문</div>', '원문')).toBe(true)
+  })
+
+  it('value === current 는 정규화 없이 즉시 false 를 반환하고 연속 입력에서 current 정규화를 재사용한다', () => {
+    const spy = vi.fn(canonicalMarkdown)
+    const shouldSave = createMarkdownComparator(spy)
+
+    expect(shouldSave('같은 본문', '같은 본문', null)).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+
+    expect(shouldSave('본문 1', '본문', null)).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(2)
+
+    // 직전 value('본문 1')가 이번 current 로 들어오므로 새 value('본문 12') 1회만 정규화한다
+    expect(shouldSave('본문 12', '본문 1', null)).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(3)
+
+    expect(shouldSave('본문 123', '본문 12', null)).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(4)
   })
 })

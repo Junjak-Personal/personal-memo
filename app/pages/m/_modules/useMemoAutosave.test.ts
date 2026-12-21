@@ -2,7 +2,8 @@ import { computed, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Memo, MemoInput } from '#shared/types/memo'
 import { readDraft, writeDraft } from '~/utils/memo-drafts'
-import { useMemoAutosave } from './useMemoAutosave'
+import { DRAFT_DEBOUNCE_MS, useMemoAutosave } from './useMemoAutosave'
+import { MEMO_DRAFTS_EVENT } from '~/utils/memo-drafts'
 
 const original: Memo = { id: 'synthetic-autosave', path: '합성.md', folder: '', title: '합성', content: '처음', version: 'v1', created: null, updated: null, date: null, dateEnd: null, tags: [], done: null, priority: 'medium', public: false, unreadable: false }
 function deferred<T>() {
@@ -41,6 +42,8 @@ describe('자동저장과 최신 로컬 보관의 일관성', () => {
   it('첫 형식 검사 전과 승인되지 않은 형식 변경은 재전송 금지 초안으로 보관한다', async () => {
     const save = useMemoAutosave({ memo: original, read: () => ({ ...input }), normalize: () => '원문 형식 손실', onSaved: vi.fn() })
     input.content = '시각 편집 내용'; save.changed()
+    expect(readDraft(original.id)).toBeNull()
+    vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS)
     expect(readDraft(original.id)?.review).toBe('pending')
     expect(await save.flush()).toBe(false)
     expect(save.state.value.status).toBe('format')
@@ -98,12 +101,53 @@ describe('자동저장과 최신 로컬 보관의 일관성', () => {
     expect(await save.save()).toBe(true)
     expect(fetch.mock.calls[2]?.[1]?.body?.baseVersion).toBe('v9')
   })
-  it('debounce 이전에도 입력 내용을 보관한다', () => {
+  it('저장 debounce 이전에도 초안 debounce 후 입력 내용을 보관한다', () => {
     const save = setup()
     input.content = '아직 요청하지 않은 입력'
     save.changed()
     expect(fetch).not.toHaveBeenCalled()
+    expect(readDraft(original.id)).toBeNull()
+    vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS)
+    expect(fetch).not.toHaveBeenCalled()
     expect(readDraft(original.id)?.input.content).toBe(input.content)
+  })
+  it('연속 키입력의 preserveDraft 는 디바운스되어 1회만 기록하고 immediate/flushDraft/언마운트에서는 즉시 동기 기록한다', () => {
+    const setItem = vi.spyOn(localStorage, 'setItem')
+    const events: Event[] = []
+    window.addEventListener(MEMO_DRAFTS_EVENT, (event) => events.push(event))
+
+    const save = setup()
+    input.content = '첫'
+    save.changed()
+    vi.advanceTimersByTime(100)
+    input.content = '첫째'
+    save.changed()
+    vi.advanceTimersByTime(100)
+    input.content = '첫째 줄'
+    save.changed()
+    expect(setItem).not.toHaveBeenCalled()
+    expect(readDraft(original.id)).toBeNull()
+
+    vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS)
+    expect(setItem).toHaveBeenCalledTimes(1)
+    expect(readDraft(original.id)?.input.content).toBe('첫째 줄')
+    const lastDetail = (events.at(-1) as CustomEvent<{ kind: string; draft?: { id: string } }>)?.detail
+    expect(lastDetail).toMatchObject({ kind: 'upsert', draft: { id: original.id } })
+
+    // immediate: true (beforeunload/visibilitychange) 는 즉시 동기 기록하고 대기 타이머를 취소한다
+    input.content = '즉시 기록'
+    save.preserveDraft({ title: '새 제목' }, { immediate: true })
+    expect(setItem).toHaveBeenCalledTimes(2)
+    expect(readDraft(original.id)?.input).toMatchObject({ title: '새 제목', content: '즉시 기록' })
+    vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS)
+    expect(setItem).toHaveBeenCalledTimes(2)
+
+    // 언마운트 시 대기 중인 디바운스 초안이 있으면 유실 없이 즉시 동기 기록한다
+    input.content = '언마운트 직전 입력'
+    save.changed()
+    expect(readDraft(original.id)?.input.content).toBe('즉시 기록')
+    for (const fn of cleanup.splice(0)) fn()
+    expect(readDraft(original.id)?.input.content).toBe('언마운트 직전 입력')
   })
   it('느린 저장 중 새 입력까지 저장한 뒤 flush가 완료된다', async () => {
     const save = setup()

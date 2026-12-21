@@ -18,6 +18,23 @@ export function publicMemoHref(tree: PublicTreeResponse | null | undefined, id: 
 type ResolveHref = (id: string) => string | null
 const sourceAttribute = 'data-public-memo-id'
 const selector = `a[href], a[${sourceAttribute}]`
+export const IGNORED_PUBLIC_EMBED_SELECTOR = '[data-testid="memo-drawing-block"], [data-testid="memo-taste-chart-block"], [data-memo-drawing-controls], [data-memo-taste-chart-controls]'
+
+function isInsideIgnoredEmbed(node: Node | null): boolean {
+  if (!node) return false
+  const element = typeof Element !== 'undefined' && node instanceof Element
+    ? node
+    : 'parentElement' in node ? node.parentElement : null
+  return typeof element?.closest === 'function' && element.closest(IGNORED_PUBLIC_EMBED_SELECTOR) !== null
+}
+
+/** Excalidraw·ECharts 내부 DOM 변화는 본문 링크/체크박스 검사와 무관하므로 무시한다. */
+export function hasRelevantPublicMutation(records: readonly Pick<MutationRecord, 'target'>[]): boolean {
+  for (const record of records) {
+    if (!isInsideIgnoredEmbed(record.target)) return true
+  }
+  return false
+}
 
 function setAttribute(anchor: Element, key: string, value: string | null) {
   if (anchor.getAttribute(key) === value) return

@@ -52,7 +52,9 @@ function hiddenRanges(entries: MemoOutlineEntry[], collapsed: ReadonlySet<number
 }
 
 function decorations(doc: Node, entries: MemoOutlineEntry[], collapsed: ReadonlySet<number>): DecorationSet {
+  if (collapsed.size === 0) return DecorationSet.empty
   const ranges = hiddenRanges(entries, collapsed)
+  if (ranges.length === 0) return DecorationSet.empty
   const items: Decoration[] = []
   doc.descendants((node, pos) => {
     if (!node.isBlock) return
@@ -90,15 +92,34 @@ export function memoOutlinePlugin() {
     state: {
       init: (_config, state) => ({ entries: collectMemoOutline(state.doc), collapsed: new Set(), disabled: false, decorations: DecorationSet.empty }),
       apply(tr, previous) {
+        const action = tr.getMeta(memoOutlineKey) as MemoOutlineAction | undefined
+        if (!tr.docChanged && !action) {
+          if (previous.collapsed.size === 0 || !tr.selectionSet) return previous
+          let revealed: Set<number> | null = null
+          for (const range of hiddenRanges(previous.entries, previous.collapsed)) {
+            if (overlapsSelection(range, tr)) {
+              revealed ??= new Set(previous.collapsed)
+              revealed.delete(range.pos)
+            }
+          }
+          if (!revealed) return previous
+          return {
+            entries: previous.entries,
+            collapsed: revealed,
+            disabled: previous.disabled,
+            decorations: decorations(tr.doc, previous.entries, revealed),
+          }
+        }
         const entries = tr.docChanged ? collectMemoOutline(tr.doc) : previous.entries
-        const positions = new Set(entries.map(entry => entry.pos))
         const collapsed = new Set<number>()
-        for (const pos of previous.collapsed) {
-          const mapped = tr.mapping.mapResult(pos, 1)
-          if (!mapped.deleted && positions.has(mapped.pos)) collapsed.add(mapped.pos)
+        if (previous.collapsed.size > 0) {
+          const positions = new Set(entries.map(entry => entry.pos))
+          for (const pos of previous.collapsed) {
+            const mapped = tr.mapping.mapResult(pos, 1)
+            if (!mapped.deleted && positions.has(mapped.pos)) collapsed.add(mapped.pos)
+          }
         }
         let disabled = previous.disabled
-        const action = tr.getMeta(memoOutlineKey) as MemoOutlineAction | undefined
         if (action?.type === 'disabled') {
           disabled = action.value
           if (disabled) collapsed.clear()
@@ -115,7 +136,7 @@ export function memoOutlinePlugin() {
           }
         }
         // 검색/화살표/외부 명령으로 선택이 들어오면 해당 조상만 펼친다.
-        if (tr.selectionSet || tr.docChanged) {
+        if (collapsed.size > 0 && (tr.selectionSet || tr.docChanged)) {
           for (const range of hiddenRanges(entries, collapsed)) {
             if (overlapsSelection(range, tr)) collapsed.delete(range.pos)
           }

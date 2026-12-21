@@ -1,4 +1,5 @@
 import { screenScope } from '~/utils/last-screen'
+import { MEMO_DRAFTS_EVENT } from '~/utils/memo-drafts'
 
 export default defineNuxtPlugin(app => {
   const sync = useMemoSync()
@@ -6,7 +7,7 @@ export default defineNuxtPlugin(app => {
   const startup = useState('startup-phase', () => 'loading')
   let mounted = false
   function refresh() {
-    sync.updateDrafts()
+    sync.ensureDrafts()
     if (mounted && ['ready', 'revealed'].includes(startup.value)) void sync.refresh()
   }
   function connection() {
@@ -16,14 +17,14 @@ export default defineNuxtPlugin(app => {
   }
   function visible() { if (document.visibilityState === 'visible') refresh() }
   function storage(event: StorageEvent) {
-    if (event.key?.startsWith('memo-draft:')) sync.updateDrafts()
+    if (event.key === null || event.key.startsWith('memo-draft:')) sync.updateDrafts()
     else if (event.key === 'memo-saved-at') refresh()
   }
   window.addEventListener('focus', refresh)
   window.addEventListener('online', connection)
   window.addEventListener('offline', connection)
   window.addEventListener('storage', storage)
-  window.addEventListener('memo-drafts-changed', sync.updateDrafts)
+  window.addEventListener(MEMO_DRAFTS_EVENT, sync.handleDraftEvent)
   document.addEventListener('visibilitychange', visible)
   const timer = setInterval(visible, 60_000)
   const stop = watch(() => screenScope(session.value), () => { sync.reset(); sync.updateDrafts() })
@@ -34,7 +35,7 @@ export default defineNuxtPlugin(app => {
     window.removeEventListener('online', connection)
     window.removeEventListener('offline', connection)
     window.removeEventListener('storage', storage)
-    window.removeEventListener('memo-drafts-changed', sync.updateDrafts)
+    window.removeEventListener(MEMO_DRAFTS_EVENT, sync.handleDraftEvent)
     document.removeEventListener('visibilitychange', visible)
   })
 })

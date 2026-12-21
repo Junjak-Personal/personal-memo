@@ -2,8 +2,9 @@ import { Schema } from '@tiptap/pm/model'
 import type { Node } from '@tiptap/pm/model'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import { tableNodes } from '@tiptap/pm/tables'
-import { describe, expect, it } from 'vitest'
-import { tableCellLayouts, tableLayoutPlugin } from './table-layout'
+import { DecorationSet } from '@tiptap/pm/view'
+import { describe, expect, it, vi } from 'vitest'
+import { tableCellLayouts, tableLayoutPlugin, transactionTouchesTable } from './table-layout'
 
 const schema = new Schema({ nodes: {
   doc: { content: 'block+' }, paragraph: { group: 'block', content: 'text*' }, text: {},
@@ -65,5 +66,53 @@ describe('표의 실제 격자 외곽·모서리', () => {
     expect(after.find()[0]!.from).toBe(firstCell.from + inserted.nodeSize)
     expect(state.doc.nodeAt(after.find()[0]!.from)?.textContent).toBe('유형')
     expect(JSON.stringify(state.doc.toJSON())).not.toContain('memo-table-corner')
+  })
+
+  it('표가 없거나 표와 무관한 편집·셀 내부 텍스트 입력은 doc.descendants 재스캔 없이 매핑을 재사용한다', () => {
+    const plugin = tableLayoutPlugin()
+    // 1. 표가 없는 문서에서 입력 시 doc.descendants 호출 없이 DecorationSet.empty 유지
+    let noTable = EditorState.create({ doc: schema.node('doc', null, [p('일반 문단')]), plugins: [plugin] })
+    expect(plugin.getState(noTable)).toBe(DecorationSet.empty)
+    const noTableTr = noTable.tr.insertText(' 추가', 3)
+    const noTableSpy = vi.spyOn(noTableTr.doc, 'descendants')
+    expect(transactionTouchesTable(noTableTr)).toBe(false)
+    noTable = noTable.apply(noTableTr)
+    expect(noTableSpy).not.toHaveBeenCalled()
+    expect(plugin.getState(noTable)).toBe(DecorationSet.empty)
+
+    // 2. 표가 있는 문서에서 표 바깥 문단 편집 시 doc.descendants 재스캔 없이 위치만 매핑
+    let withTable = EditorState.create({ doc: schema.node('doc', null, [p('앞'), example(), p('뒤')]), plugins: [plugin] })
+    const beforeFirst = plugin.getState(withTable)!.find()[0]!
+    const outsideTr = withTable.tr.insert(0, p('새 앞 문단'))
+    const outsideSpy = vi.spyOn(outsideTr.doc, 'descendants')
+    expect(transactionTouchesTable(outsideTr)).toBe(false)
+    withTable = withTable.apply(outsideTr)
+    expect(outsideSpy).not.toHaveBeenCalled()
+    expect(plugin.getState(withTable)!.find()[0]!.from).toBe(beforeFirst.from + p('새 앞 문단').nodeSize)
+
+    // 3. 셀 내부 텍스트 입력도 표 구조와 무관하므로 재스캔 없이 매핑 유지
+    const cellFrom = plugin.getState(withTable)!.find()[0]!.from
+    const inlineTr = withTable.tr.insertText('!', cellFrom + 2)
+    const inlineSpy = vi.spyOn(inlineTr.doc, 'descendants')
+    expect(transactionTouchesTable(inlineTr)).toBe(false)
+    withTable = withTable.apply(inlineTr)
+    expect(inlineSpy).not.toHaveBeenCalled()
+    expect(withTable.doc.nodeAt(plugin.getState(withTable)!.find()[0]!.from)?.textContent).toBe('!유형')
+
+    // 4. 표 삽입·셀 colspan/rowspan 변경·표 삭제는 재계산한다
+    const insertTableTr = noTable.tr.insert(noTable.doc.content.size, example())
+    expect(transactionTouchesTable(insertTableTr)).toBe(true)
+    noTable = noTable.apply(insertTableTr)
+    expect(plugin.getState(noTable)!.find().length).toBeGreaterThan(0)
+
+    const cellPos = plugin.getState(noTable)!.find()[0]!.from
+    const attrTr = noTable.tr.setNodeAttribute(cellPos, 'colspan', 2)
+    expect(transactionTouchesTable(attrTr)).toBe(true)
+
+    const tableStart = p('일반 문단 추가').nodeSize
+    const deleteTableTr = noTable.tr.delete(tableStart, noTable.doc.content.size)
+    expect(transactionTouchesTable(deleteTableTr)).toBe(true)
+    noTable = noTable.apply(deleteTableTr)
+    expect(plugin.getState(noTable)).toBe(DecorationSet.empty)
   })
 })

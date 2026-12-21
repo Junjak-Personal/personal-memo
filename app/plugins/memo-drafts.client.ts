@@ -6,8 +6,10 @@
  *
  * 시점: 앱이 뜬 뒤, online 이벤트, 앱이 다시 보일 때, 보관된 게 있으면 1분마다.
  */
-import { isNetworkError, listDrafts, markDraftConflict, notifyMemoSaved, removeSavedDraft } from '~/utils/memo-drafts'
+import type { Memo } from '#shared/types/memo'
+import { isNetworkError, listDrafts, markDraftConflict, notifyDraftRemoved, notifyDraftUpserted, notifyMemoSaved, removeSavedDraft } from '~/utils/memo-drafts'
 import { screenScope } from '~/utils/last-screen'
+import { memoEtags } from '~/utils/memo-refresh'
 
 const RETRY_MS = 60_000
 
@@ -29,18 +31,22 @@ export default defineNuxtPlugin((nuxtApp) => {
         if (!current()) break
         if (draft.conflict || draft.source || draft.review || activeMemo.isOpen(draft.id)) continue
         try {
-          await $fetch(`/api/memos/${encodeURIComponent(draft.id)}`, {
+          const savedMemo = await $fetch<Memo>(`/api/memos/${encodeURIComponent(draft.id)}`, {
             method: 'PUT',
             body: { ...draft.input, baseVersion: draft.baseVersion },
             timeout: 15_000,
           })
+          memoEtags.onSaved(savedMemo.id, draft.id)
           if (!current()) break
-          removeSavedDraft(draft)
+          if (removeSavedDraft(draft)) notifyDraftRemoved(draft.id)
           saved++
         } catch (e) {
           const status = apiStatus(e)
           if (!current()) break
-          if (status === 409) markDraftConflict(draft)
+          if (status === 409) {
+            const conflicted = markDraftConflict(draft)
+            if (conflicted) notifyDraftUpserted(conflicted)
+          }
           // 아직 닿지 않거나 로그인 전이면 나머지도 안 된다 — 다음 기회에
           else if (isNetworkError(e) || status === 401) break
           // 그 밖(메모가 지워짐 등)은 남겨 둔다 — 지우면 되살릴 길이 없다

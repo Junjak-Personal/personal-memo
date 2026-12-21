@@ -4,6 +4,7 @@
  * 에디터 기능은 nuxt-ui-templates/editor 에 있는 것 전부에서 멘션·AI·공동 편집을 뺀 것이다 (§7.3.1).
  * 저장은 useMemoAutosave, 폰의 네이티브 툴바는 useNativeBridge 가 맡는다.
  */
+import type { EditorEmojiMenuItem } from '@nuxt/ui'
 import type { Editor as CoreEditor, EditorEvents } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
@@ -18,7 +19,7 @@ import { isScheduled } from '#shared/utils/todo'
 import { MemoDrawingWithView } from '~/components/editor/memo-drawing-node-view'
 import { MemoTasteChartWithView } from '~/components/editor/memo-taste-chart-node-view'
 import { equivalentEditorMarkdown } from '~/utils/canonical-editor-markdown'
-import { emojiItems } from '~/utils/editor-emoji'
+import { getLoadedEmojiItems, hasEmojiShortcode, loadEmojiData, MemoEmoji } from '~/utils/editor-emoji'
 import { memoExtensions } from '~/utils/editor-extensions'
 import { MemoBlockSelection } from '~/utils/editor-interactions'
 import { MemoOutlineExtension } from '~/utils/memo-outline'
@@ -38,8 +39,6 @@ import {
   tableToolbarItems,
   toolbarItems,
 } from './editor/items'
-import LinkDialog from './editor/LinkDialog.vue'
-import MemoDrawingDialog from './editor/MemoDrawingDialog.vue'
 import LinkPopover from './editor/LinkPopover.vue'
 import MemoActions from './MemoActions.vue'
 import MemoCalendarSyncBadge from './MemoCalendarSyncBadge.vue'
@@ -48,13 +47,16 @@ import MemoOutline from './MemoOutline.vue'
 import MemoBacklinks from './MemoBacklinks.vue'
 import MemoLinkSuggestions from './MemoLinkSuggestions.vue'
 import MemoFindReplace from './MemoFindReplace.vue'
-import MemoSourceDialog from './MemoSourceDialog.vue'
 import MemoListToolbar from './editor/MemoListToolbar.vue'
 import MemoPasteMenu from './editor/MemoPasteMenu.vue'
 import BlockProperties from './editor/BlockProperties.vue'
 import { canonicalMarkdown, createMarkdownComparator, type SaveState, useMemoAutosave } from './useMemoAutosave'
 import { useMemoImages } from './useMemoImages'
 import { useNativeBridge } from './useNativeBridge'
+
+const LinkDialog = defineAsyncComponent(() => import('./editor/LinkDialog.vue'))
+const MemoDrawingDialog = defineAsyncComponent(() => import('./editor/MemoDrawingDialog.vue'))
+const MemoSourceDialog = defineAsyncComponent(() => import('./MemoSourceDialog.vue'))
 
 interface MenuContext {
   // 말풍선 툴바의 shouldShow 는 vue-3 Editor 가 아니라 core Editor 를 넘긴다
@@ -68,7 +70,9 @@ const props = defineProps<{ memoId: string }>()
 const emit = defineEmits<{ renamed: [from: string, to: string] }>()
 
 const toast = useToast()
+const route = useRoute()
 const { tree, refresh: refreshTree } = useMemoTree()
+const lastScreen = useLastScreen()
 const activeMemo = useActiveMemo()
 const mobileMenu = useMobileMenuNavigation()
 const startup = useStartupLoading()
@@ -91,6 +95,17 @@ const { data: memo, error } = await useAsyncData(
   // 열 때마다 서버에서 새로 받는다 — 옮기거나 밖에서 고친 뒤 다시 세울 때 옛 내용이 나오면 안 된다
   { getCachedData: () => undefined },
 )
+
+const restoredFallback = lastScreen.resolveRestoredMemo(openingMemoId, {
+  status: apiStatus(error.value),
+  unreadable: memo.value?.unreadable,
+})
+if (restoredFallback && route.path === memoPath(openingMemoId)) {
+  await navigateTo('/', { replace: true })
+}
+if (!restoredFallback && memo.value?.content && hasEmojiShortcode(memo.value.content)) {
+  await loadEmojiData().catch(() => {})
+}
 
 const rootRef = useTemplateRef('rootRef')
 // 타입을 적는다 — 템플릿이 autosave 를 쓰고 autosave 가 editorRef 를 써서 추론이 순환한다
@@ -211,12 +226,34 @@ if (draftOnOpen && restoredSource && memo.value) {
   sourceDraft.value = draftOnOpen
   sourceOpen.value = true
 }
+const emojiItems = shallowRef<EditorEmojiMenuItem[]>(getLoadedEmojiItems())
+let emojiMenuLoading = false
+const emojiSuggestion = {
+  allow: ({ editor }: { editor: CoreEditor }) => {
+    if (emojiItems.value.length > 0) return true
+    if (!emojiMenuLoading) {
+      emojiMenuLoading = true
+      void loadEmojiData()
+        .then((data) => {
+          emojiItems.value = data.emojiMenuItems
+          if (alive && !editor.isDestroyed) {
+            editor.view.dispatch(editor.state.tr.setMeta('memoEmojiLoaded', true))
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          emojiMenuLoading = false
+        })
+    }
+    return false
+  },
+}
 const extensions = memoExtensions(
   {
     toDisplay: (src: string) => toDisplaySrc(folder, src),
     toStored: (src: string) => toStoredSrc(folder, src),
   },
-  [ImageUpload.configure({ upload: uploadImage }), AttachmentUpload.configure({ upload: uploadAttachment }), AttachmentDownload, MemoOutlineExtension],
+  [ImageUpload.configure({ upload: uploadImage }), AttachmentUpload.configure({ upload: uploadAttachment }), AttachmentDownload, MemoOutlineExtension, MemoEmoji],
   {
     interactive: true,
     title: (id, fallback) => referenceTitles.value ? (referenceTitles.value.get(id) ?? '삭제되었거나 열 수 없는 메모') : fallback,
@@ -234,6 +271,7 @@ const editorProps = {
 }
 
 onMounted(() => {
+  if (restoredFallback) return
   // Suspense가 실제로 붙인 문서만 완료한다. 취소되어 버려진 async branch는 mounted되지 않는다.
   if (menuSequence !== null) mobileMenu.memoReady(openingMemoId, menuSequence)
   const previousScroll = reloadScroll.value
@@ -710,7 +748,8 @@ function showTableBubble({ editor, view, state }: MenuContext) {
 
 <template>
   <div ref="rootRef" class="w-full min-w-0">
-    <div v-if="error || !memo || !autosave" class="flex h-full flex-col items-center justify-center gap-3 text-center">
+    <div v-if="restoredFallback" />
+    <div v-else-if="error || !memo || !autosave" class="flex h-full flex-col items-center justify-center gap-3 text-center">
       <UIcon name="i-material-symbols-error-outline" class="size-10 text-error" />
       <p class="text-muted">{{ apiMessage(error, '메모를 열지 못했습니다') }}</p>
       <div class="flex justify-end gap-2">
@@ -942,7 +981,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
 
       <UEditorToolbar :editor="editor" :items="memoTableToolbarItems" layout="bubble" :should-show="showTableBubble" />
 
-      <UEditorEmojiMenu :editor="editor" :items="emojiItems" />
+      <UEditorEmojiMenu :editor="editor" :items="emojiItems" :suggestion="emojiSuggestion" />
 
       <UEditorSuggestionMenu :editor="editor" :items="suggestionItems" :filter-fields="['label', 'keywords']" />
 
@@ -981,8 +1020,8 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </UDropdownMenu>
       </UEditorDragHandle>
 
-      <LinkDialog v-model:open="linkOpen" :editor="editor" />
-      <MemoDrawingDialog v-model:open="drawingOpen" :error="drawingError" @insert="insertDrawing" />
+      <LinkDialog v-if="linkOpen" v-model:open="linkOpen" :editor="editor" />
+      <MemoDrawingDialog v-if="drawingOpen" v-model:open="drawingOpen" :error="drawingError" @insert="insertDrawing" />
       <MemoLinkSuggestions :editor="editor" :flush="flushAll" :memo-id="autosave.currentId" :folder="() => currentFolder" :disabled="blockMoveActive || memo.unreadable" />
 
       <!-- 원본 보기 — 확대가 막혀 있으니 「원래 크기」로 놓고 밀어서 본다 -->
@@ -1032,7 +1071,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </template>
       </UModal>
     </UEditor>
-    <MemoSourceDialog v-model:open="sourceOpen" :content="sourceContent" :baseline="sourceMemo?.content" :saving="sourceSaving" :error="sourceError" @change="preserveSource" @submit="saveSource" @close="discardSource" />
+    <MemoSourceDialog v-if="sourceOpen" v-model:open="sourceOpen" :content="sourceContent" :baseline="sourceMemo?.content" :saving="sourceSaving" :error="sourceError" @change="preserveSource" @submit="saveSource" @close="discardSource" />
     <MemoBacklinks v-if="memo && !error && !memo.unreadable" :memo-id="liveMemoId" />
   </div>
 </template>

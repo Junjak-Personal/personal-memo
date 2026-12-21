@@ -1,3 +1,5 @@
+const PRETENDARD_CSS_URL = 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css'
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-06',
   devtools: { enabled: false },
@@ -40,8 +42,15 @@ export default defineNuxtConfig({
         { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
         { rel: 'preconnect', href: 'https://cdn.jsdelivr.net', crossorigin: '' },
         {
-          rel: 'stylesheet',
-          href: 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css',
+          rel: 'preload',
+          as: 'style',
+          href: PRETENDARD_CSS_URL,
+          onload: "this.onload=null;this.rel='stylesheet'",
+        },
+      ],
+      noscript: [
+        {
+          innerHTML: `<link rel="stylesheet" href="${PRETENDARD_CSS_URL}">`,
         },
       ],
       meta: [
@@ -102,6 +111,9 @@ export default defineNuxtConfig({
         secure: process.env.NODE_ENV === 'production',
       },
     },
+  },
+  nitro: {
+    compressPublicAssets: { gzip: true, brotli: true },
   },
   experimental: {
     // 루트 Suspense가 첫 문서/에디터를 기다리는 동안에도 초기 HTML 표식은 남겨 둔다.

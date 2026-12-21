@@ -4,7 +4,9 @@ const props = defineProps<{
   version: () => string
   flush: () => Promise<boolean>
   title: () => string
+  autoOpen?: boolean
 }>()
+const emit = defineEmits<{ closed: [] }>()
 const dialog = useSaveMemoTemplate(props)
 const { open, name, busy, error } = dialog
 const toast = useToast()
@@ -14,6 +16,15 @@ async function save() {
 function onOpen(value: boolean) {
   if (!value && !busy.value) dialog.close()
 }
+watch(open, (value, previous) => {
+  if (previous && !value) emit('closed')
+})
+onMounted(() => {
+  if (props.autoOpen) {
+    dialog.show()
+    if (!open.value) emit('closed')
+  }
+})
 defineExpose({ show: dialog.show })
 </script>
 

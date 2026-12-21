@@ -1,9 +1,13 @@
 <script setup lang="ts">
+const MemoTemplatesDialog = defineAsyncComponent(() => import('~/components/MemoTemplatesDialog.vue'))
+
 const { creating, creationItems } = useCreateMemo()
 const templatesDialog = useTemplateRef<{ show: (folder?: string) => Promise<void> }>('templatesDialog')
+const templatesRequest = ref<{ folder: string } | null>(null)
 
-async function showTemplates(folder: string) {
-  await templatesDialog.value?.show(folder)
+async function showTemplates(folder = '') {
+  if (templatesDialog.value) await templatesDialog.value.show(folder)
+  else templatesRequest.value = { folder }
 }
 </script>
 
@@ -29,6 +33,12 @@ async function showTemplates(folder: string) {
         </template>
       </UDropdownMenu>
     </div>
-    <MemoTemplatesDialog ref="templatesDialog" />
+    <MemoTemplatesDialog
+      v-if="templatesRequest !== null"
+      ref="templatesDialog"
+      auto-open
+      :initial-folder="templatesRequest.folder"
+      @closed="templatesRequest = null"
+    />
   </div>
 </template>

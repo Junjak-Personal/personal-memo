@@ -8,7 +8,10 @@ const props = defineProps<{
   flush: () => Promise<boolean>
   currentContent?: () => string
   currentTitle?: () => string
+  autoOpen?: boolean
 }>()
+
+const emit = defineEmits<{ closed: [] }>()
 
 const toast = useToast()
 const active = useActiveMemo()
@@ -44,7 +47,15 @@ async function show() {
   await history.show()
   if (open.value && props.currentContent) comparison.value = { content: props.currentContent(), title: props.currentTitle?.() ?? null }
 }
-watch(open, value => { if (!value) comparison.value = null })
+watch(open, (value, previous) => {
+  if (!value) {
+    comparison.value = null
+    if (previous) emit('closed')
+  }
+})
+onMounted(() => {
+  if (props.autoOpen) void show().then(() => { if (!open.value) emit('closed') })
+})
 defineExpose({ show })
 </script>
 

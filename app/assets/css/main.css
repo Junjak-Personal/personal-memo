@@ -1,5 +1,4 @@
 @layer theme, base, memo-jds, components, utilities;
-@import "@junjak-personal/design-system-vue/styles.css" layer(memo-jds);
 @import "tailwindcss";
 @import "@nuxt/ui";
 
@@ -99,6 +98,15 @@ body { font-family: var(--font-sans); }
   text-decoration: underline;
   text-underline-offset: 0.15em;
   cursor: pointer;
+}
+
+/* Shiki 듀얼 테마(material-theme-lighter / material-theme-palenight) — 다크 전환 시 CSS 변수로 즉시 반영한다. */
+.dark .tiptap pre.shiki {
+  color: var(--shiki-dark) !important;
+  background-color: var(--shiki-dark-bg) !important;
+}
+.dark .tiptap pre.shiki span {
+  color: var(--shiki-dark) !important;
 }
 
 /* 편집·공개 화면이 같은 레이아웃을 쓴다. 저장되는 것은 열 구조뿐이다. */

@@ -19,6 +19,11 @@ import { currentSearchResults, searchResultMenu } from '~/utils/search-result-me
 import { groupMemosByFolder, isHiddenTodoMemo, pointReference, resolveLazyMenuItems, sortFolderMemos, type VirtualAnchor } from '~/utils/sidebar-tree'
 import type { Dragged, OrderSlot, RowTarget } from '~/composables/useTreeDragDrop'
 
+const MemoTemplatesDialog = defineAsyncComponent(() => import('~/components/MemoTemplatesDialog.vue'))
+const FolderPublicDialog = defineAsyncComponent(() => import('~/components/FolderPublicDialog.vue'))
+const FolderPickDialog = defineAsyncComponent(() => import('~/components/FolderPickDialog.vue'))
+const FolderNameDialog = defineAsyncComponent(() => import('~/components/FolderNameDialog.vue'))
+
 type SidebarMenuItem = DropdownMenuItem & { testId: string }
 type ActiveRowMenu =
   | { kind: 'tree'; key: string; item: TreeItem; source: 'context' | 'button'; anchor: HTMLElement | VirtualAnchor; align: 'start' | 'end' }
@@ -43,6 +48,8 @@ const navigation = useMemoNavigation()
 const quickSwitch = useTemplateRef<{ show: () => void }>('quickSwitch')
 const templatesDialog = useTemplateRef<{ show: (folder?: string) => Promise<void> }>('templatesDialog')
 const folderPublicDialog = useTemplateRef<{ show: (path: string, value: boolean) => Promise<void> }>('folderPublicDialog')
+const templatesRequest = ref<{ folder: string } | null>(null)
+const folderPublicRequest = ref<{ path: string; value: boolean } | null>(null)
 
 const mobileMenu = useMobileMenuNavigation()
 const sidebarOpen = mobileMenu.open
@@ -133,7 +140,7 @@ const links = computed<FooterLink[]>(() => [
 
 /** ⋯ 메뉴 — 잘 안 가는 것들 */
 const moreMenu: SidebarMenuItem[] = [
-  { label: '내 템플릿', icon: 'i-material-symbols-note-stack-outline', testId: 'sidebar-templates-button', onSelect: () => void templatesDialog.value?.show() },
+  { label: '내 템플릿', icon: 'i-material-symbols-note-stack-outline', testId: 'sidebar-templates-button', onSelect: () => void showTemplates() },
   { label: '휴지통', icon: 'i-material-symbols-delete-outline', to: '/trash', testId: 'sidebar-trash-link' },
   { label: 'AI 연결', icon: 'i-material-symbols-smart-toy-outline', to: '/ai', testId: 'sidebar-ai-link' },
   { label: '로그아웃', icon: 'i-material-symbols-logout', testId: 'sidebar-logout-button', onSelect: () => void logout() },
@@ -449,7 +456,7 @@ function folderPublicMenu(item: TreeItem): SidebarMenuItem[] {
         label: item.public ? '폴더 외부 공개 끄기' : '폴더 외부 공개',
         icon: item.public ? 'i-material-symbols-public-off' : 'i-material-symbols-public',
         testId: 'sidebar-folder-public-toggle',
-        onSelect: () => void folderPublicDialog.value?.show(path, !item.public),
+        onSelect: () => void openFolderPublic(path, !item.public),
       }
   if (!item.public || !item.publicId) return [change]
   return [
@@ -503,7 +510,13 @@ async function favoriteSearchMemo(id: string) {
 }
 
 async function showTemplates(folder = '') {
-  await templatesDialog.value?.show(folder)
+  if (templatesDialog.value) await templatesDialog.value.show(folder)
+  else templatesRequest.value = { folder }
+}
+
+async function openFolderPublic(path: string, value: boolean) {
+  if (folderPublicDialog.value) await folderPublicDialog.value.show(path, value)
+  else folderPublicRequest.value = { path, value }
 }
 
 function moveMemo(folder: string) {
@@ -1026,10 +1039,23 @@ async function logout() {
   </UDropdownMenu>
 
   <MemoQuickSwitch ref="quickSwitch" />
-  <MemoTemplatesDialog ref="templatesDialog" />
-  <FolderPublicDialog ref="folderPublicDialog" />
+  <MemoTemplatesDialog
+    v-if="templatesRequest !== null"
+    ref="templatesDialog"
+    auto-open
+    :initial-folder="templatesRequest.folder"
+    @closed="templatesRequest = null"
+  />
+  <FolderPublicDialog
+    v-if="folderPublicRequest !== null"
+    ref="folderPublicDialog"
+    :initial-path="folderPublicRequest.path"
+    :initial-value="folderPublicRequest.value"
+    @closed="folderPublicRequest = null"
+  />
 
   <FolderPickDialog
+    v-if="folders.moveOpen.value"
     v-model:open="folders.moveOpen.value"
     :title="`「${folders.moving.value ?? ''}」 옮기기`"
     :current="parentOf(folders.moving.value ?? '')"
@@ -1046,6 +1072,7 @@ async function logout() {
   />
 
   <FolderNameDialog
+    v-if="folders.dialogOpen.value"
     v-model:open="folders.dialogOpen.value"
     :title="folders.dialog.value.mode === 'rename' ? '폴더 이름 바꾸기' : '새 폴더'"
     :initial="folders.dialog.value.mode === 'rename' ? folders.dialog.value.name : ''"

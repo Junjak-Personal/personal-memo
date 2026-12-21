@@ -77,3 +77,32 @@ export function availableScreen(path: string, tree: Pick<TreeResponse, 'memos'>)
 export function shouldRestoreScreen(initial: string, to: string, attempted: boolean) {
   return !attempted && initial === '/' && to === '/'
 }
+
+export interface PendingRestoredMemo {
+  memoId: string
+  path: string
+  raw: string
+  scope: string
+}
+
+/** `/m/:id` 경로에서 디코딩된 메모 ID를 꺼낸다. 다른 경로는 null */
+export function memoIdFromScreenPath(path: string): string | null {
+  if (!path.startsWith('/m/')) return null
+  const encoded = path.slice(3)
+  if (!encoded || encoded.includes('/')) return null
+  try {
+    const id = decodeURIComponent(encoded)
+    return id && !/[\u0000-\u001f]/.test(id) ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 마지막 화면 복원으로 연 `/m/:id` 의 조회 결과에 따라 홈(`/`)으로 안전 복귀할지 판정한다.
+ * 삭제·휴지통·존재하지 않음(404) 또는 읽기 불가(unreadable)이면 저장값을 지우고 홈으로 복귀한다.
+ * 일시적 네트워크·서버 오류(5xx 등)는 저장값을 유지해 사용자가 재시도할 수 있게 둔다.
+ */
+export function shouldFallbackRestoredMemo(result: { status: number | null; unreadable?: boolean }): boolean {
+  return result.status === 404 || result.unreadable === true
+}

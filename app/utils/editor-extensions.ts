@@ -11,8 +11,7 @@ import type { Node as ProseMirrorNode, NodeRange } from '@tiptap/pm/model'
 import { liftListItem, sinkListItem } from '@tiptap/pm/schema-list'
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
-import { CodeBlockShiki } from 'tiptap-extension-code-block-shiki'
-import { MemoEmoji } from './editor-emoji'
+import { MemoCodeBlock } from './editor-code-block'
 import { memoTableKit } from './editor-table'
 import { memoColumnsKit } from './editor-columns'
 import { MemoReference } from './memo-reference'
@@ -276,12 +275,9 @@ export function memoExtensions(
     memoColumnsKit(),
     drawing,
     tasteChart,
-    CodeBlockShiki.configure({
-      defaultTheme: 'material-theme',
-      themes: { light: 'material-theme-lighter', dark: 'material-theme-palenight' },
+    MemoCodeBlock.configure({
       enableTabIndentation: true,
     }),
-    MemoEmoji,
     MemoReference.configure(reference),
     ...editOnly,
     MemoImage.configure(image),

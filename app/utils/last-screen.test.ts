@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { availableScreen, needsScreenTree, readScreen, screenPath, screenScope, shouldRestoreScreen } from './last-screen'
+import {
+  availableScreen,
+  memoIdFromScreenPath,
+  needsScreenTree,
+  readScreen,
+  screenPath,
+  screenScope,
+  shouldFallbackRestoredMemo,
+  shouldRestoreScreen,
+} from './last-screen'
 
 describe('마지막 화면의 허용 범위와 손상 방어', () => {
   it.each([
@@ -57,5 +66,20 @@ describe('마지막 화면의 허용 범위와 손상 방어', () => {
     }
     expect(shouldRestoreScreen('/', '/todo', false)).toBe(false)
     expect(shouldRestoreScreen('/', '/', true)).toBe(false)
+  })
+
+  it('/m/:id 경로에서 안전하게 메모 ID를 추출하고 404·읽기 불가만 홈 복귀 대상으로 판정한다', () => {
+    expect(memoIdFromScreenPath('/m/01ABC')).toBe('01ABC')
+    expect(memoIdFromScreenPath('/m/p%3A%ED%9A%8C%EC%9D%98%2Fmemo.md')).toBe('p:회의/memo.md')
+    expect(memoIdFromScreenPath('/m/')).toBeNull()
+    expect(memoIdFromScreenPath('/m/a/b')).toBeNull()
+    expect(memoIdFromScreenPath('/m/%zz')).toBeNull()
+    expect(memoIdFromScreenPath('/todo')).toBeNull()
+
+    expect(shouldFallbackRestoredMemo({ status: 404 })).toBe(true)
+    expect(shouldFallbackRestoredMemo({ status: null, unreadable: true })).toBe(true)
+    expect(shouldFallbackRestoredMemo({ status: null, unreadable: false })).toBe(false)
+    expect(shouldFallbackRestoredMemo({ status: 500 })).toBe(false)
+    expect(shouldFallbackRestoredMemo({ status: null })).toBe(false)
   })
 })

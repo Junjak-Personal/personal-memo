@@ -17,24 +17,30 @@ function testTree(memos: Array<Partial<MemoMeta> & Pick<MemoMeta, 'id'>>): TreeR
 describe('마지막 화면 저장소와 비동기 검증', () => {
   let session: { value: unknown }
   let storage: Map<string, string>
+  let states: Map<string, { value: unknown }>
+  let treeRef: { value: TreeResponse | null }
   let fetchTree: ReturnType<typeof vi.fn<() => Promise<TreeResponse>>>
   let shared: ReturnType<typeof createSessionTree>
   beforeEach(() => {
     session = { value: { id: 'one', user: { owner: true }, loggedInAt: 100 } }
     storage = new Map()
+    states = new Map()
+    treeRef = { value: null }
     fetchTree = vi.fn<() => Promise<TreeResponse>>().mockResolvedValue(testTree([{ id: 'a', tags: ['work'], unreadable: false }]))
-    let tree: Awaited<ReturnType<typeof shared.ensure>> | null = null
     shared = createSessionTree({
       scope: () => screenScope(session.value),
-      tree: () => tree,
-      setTree: (next) => { tree = next },
+      tree: () => treeRef.value,
+      setTree: (next) => { treeRef.value = next },
       setError: () => {},
       fetch: () => fetchTree(),
       message: () => '목록 오류',
     })
-    vi.stubGlobal('preloadRouteComponents', vi.fn().mockResolvedValue(undefined))
+    vi.stubGlobal('useState', (key: string, init: () => unknown) => {
+      if (!states.has(key)) states.set(key, { value: init() })
+      return states.get(key)
+    })
     vi.stubGlobal('useUserSession', () => ({ session }))
-    vi.stubGlobal('useMemoTree', () => shared)
+    vi.stubGlobal('useMemoTree', () => ({ ...shared, tree: treeRef }))
     vi.stubGlobal('$fetch', fetchTree)
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -47,14 +53,74 @@ describe('마지막 화면 저장소와 비동기 검증', () => {
   it('검증된 화면만 저장하고 다른 화면 방문은 마지막 허용 화면을 유지한다', async () => {
     const last = useLastScreen()
     await last.remember('/m/a', () => true)
-    const opening = last.restore()
-    expect(preloadRouteComponents).toHaveBeenCalledWith('/m/a')
-    expect(await opening).toBe('/m/a')
+    expect(await last.restore()).toBe('/m/a')
     expect(fetchTree).toHaveBeenCalledTimes(1)
     await last.remember('/ai', () => true)
     expect(await last.restore()).toBe('/m/a')
     await last.remember('/m/deleted', () => true)
     expect(await last.restore()).toBe('/m/a')
+  })
+
+  it('콜드 스타트에서 마지막 화면이 /m/:id 이면 /api/tree 완료를 기다리지 않고 즉시 진입 경로를 반환한다', async () => {
+    let resolveTree!: (tree: TreeResponse) => void
+    fetchTree.mockImplementationOnce(() => new Promise<TreeResponse>((done) => { resolveTree = done }))
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/m/a' }))
+
+    const last = useLastScreen()
+    // tree 가 아직 로딩되지 않았어도 /m/a 로 즉시 복원한다 (워터폴 제거)
+    expect(await last.restore()).toBe('/m/a')
+    expect(fetchTree).not.toHaveBeenCalled()
+
+    // 정상 조회된 메모는 홈으로 복귀하지 않고 저장값을 유지한다
+    expect(last.resolveRestoredMemo('a', { status: null, unreadable: false })).toBe(false)
+    expect(storage.has(LAST_SCREEN_KEY)).toBe(true)
+
+    // 필요 시 병렬 /api/tree 도 독립적으로 동작한다
+    const treeLoading = shared.ensure()
+    await Promise.resolve()
+    resolveTree(testTree([{ id: 'a', tags: ['work'], unreadable: false }]))
+    await treeLoading
+  })
+
+  it('콜드 스타트 복원 메모가 404 또는 읽기 불가이면 저장값을 지우고 홈 복귀(true)를 반환한다', async () => {
+    const last = useLastScreen()
+    const scope = screenScope(session.value)!
+
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope, path: '/m/deleted' }))
+    expect(await last.restore()).toBe('/m/deleted')
+    expect(last.resolveRestoredMemo('deleted', { status: 404 })).toBe(true)
+    expect(storage.size).toBe(0)
+
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope, path: '/m/broken' }))
+    expect(await last.restore()).toBe('/m/broken')
+    expect(last.resolveRestoredMemo('broken', { status: null, unreadable: true })).toBe(true)
+    expect(storage.size).toBe(0)
+  })
+
+  it('직접 방문한 /m/:id 의 404 와 일시적 500 오류에서는 홈 복귀하지 않는다', async () => {
+    const last = useLastScreen()
+    const scope = screenScope(session.value)!
+
+    // restore 를 거치지 않은 직접 진입
+    expect(last.resolveRestoredMemo('deleted', { status: 404 })).toBe(false)
+
+    // 일시적 서버 오류(500)는 저장값을 지우지 않고 재시도 화면을 유지한다
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope, path: '/m/a' }))
+    expect(await last.restore()).toBe('/m/a')
+    expect(last.resolveRestoredMemo('a', { status: 500 })).toBe(false)
+    expect(storage.has(LAST_SCREEN_KEY)).toBe(true)
+  })
+
+  it('늦게 도착한 복원 404 가 새 화면 또는 새 세션의 저장값을 지우지 않는다', async () => {
+    const last = useLastScreen()
+    const scope = screenScope(session.value)!
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope, path: '/m/deleted' }))
+    expect(await last.restore()).toBe('/m/deleted')
+
+    await last.remember('/calendar', () => true)
+    const newer = storage.get(LAST_SCREEN_KEY)
+    expect(last.resolveRestoredMemo('deleted', { status: 404 })).toBe(true)
+    expect(storage.get(LAST_SCREEN_KEY)).toBe(newer)
   })
 
   it('삭제·권한 변경·서버 검증 실패 시 저장을 지우고 기본 화면으로 돌아간다', async () => {
@@ -71,27 +137,28 @@ describe('마지막 화면 저장소와 비동기 검증', () => {
     ['/m/a', { id: 'a', tags: ['work'], unreadable: true }],
     ['/tags?tag=missing', { id: 'a', tags: ['work'], unreadable: false }],
     ['/tags?tag=work', { id: 'a', tags: ['work'], unreadable: true }],
-  ])('새 앱 첫 조회에서 사용할 수 없는 %s 화면을 복원하지 않는다', async (path, memo) => {
+  ])('트리가 이미 로드된 상태에서는 사용할 수 없는 %s 화면을 즉시 거절한다', async (path, memo) => {
     storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path }))
     fetchTree.mockResolvedValue(testTree([memo]))
+    await shared.ensure()
     expect(await useLastScreen().restore()).toBeNull()
     expect(storage.size).toBe(0)
   })
 
-  it('복원·사이드바·연속 화면 저장이 같은 진행 중인 조회를 기다린다', async () => {
+  it('태그 복원·사이드바·연속 화면 저장이 같은 진행 중인 조회를 기다린다', async () => {
     let resolve!: (tree: TreeResponse) => void
     fetchTree.mockImplementationOnce(() => new Promise<TreeResponse>((done) => { resolve = done }))
-    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/m/a' }))
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/tags?tag=work' }))
     const last = useLastScreen()
     const restoring = last.restore()
     const sidebar = shared.ensure()
-    const remembering = last.remember('/tags?tag=work', () => true)
+    const remembering = last.remember('/m/a', () => true)
     await Promise.resolve()
     expect(fetchTree).toHaveBeenCalledTimes(1)
     resolve(testTree([{ id: 'a', tags: ['work'], unreadable: false }]))
     await Promise.all([sidebar, remembering])
-    expect(await restoring).toBe('/m/a')
-    expect(await last.restore()).toBe('/tags?tag=work')
+    expect(await restoring).toBe('/tags?tag=work')
+    expect(await last.restore()).toBe('/m/a')
     expect(fetchTree).toHaveBeenCalledTimes(1)
   })
 
@@ -107,10 +174,10 @@ describe('마지막 화면 저장소와 비동기 검증', () => {
     expect(storage.size).toBe(0)
   })
 
-  it('이전 세션의 늦은 복원 실패가 새 세션의 저장 화면을 지우지 않는다', async () => {
+  it('이전 세션의 늦은 태그 복원 실패가 새 세션의 저장 화면을 지우지 않는다', async () => {
     let resolve!: (tree: TreeResponse) => void
     fetchTree.mockImplementationOnce(() => new Promise<TreeResponse>((done) => { resolve = done }))
-    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/m/a' }))
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/tags?tag=work' }))
     const last = useLastScreen()
     const restoring = last.restore()
     await Promise.resolve()
@@ -123,10 +190,10 @@ describe('마지막 화면 저장소와 비동기 검증', () => {
     expect(await last.restore()).toBe('/calendar')
   })
 
-  it('같은 세션에서도 늦은 복원 실패가 새 화면의 저장값을 지우지 않는다', async () => {
+  it('같은 세션에서도 늦은 태그 복원 실패가 새 화면의 저장값을 지우지 않는다', async () => {
     let resolve!: (tree: TreeResponse) => void
     fetchTree.mockImplementationOnce(() => new Promise<TreeResponse>((done) => { resolve = done }))
-    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/m/deleted' }))
+    storage.set(LAST_SCREEN_KEY, JSON.stringify({ version: 1, scope: screenScope(session.value), path: '/tags?tag=missing' }))
     const last = useLastScreen()
     const restoring = last.restore()
     await Promise.resolve()

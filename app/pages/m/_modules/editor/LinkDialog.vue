@@ -11,8 +11,11 @@ const url = ref('')
 
 const active = computed(() => props.editor.isActive('link'))
 
-function onOpen(value: boolean) {
+watch(open, (value) => {
   if (value) url.value = currentLink(props.editor)
+}, { immediate: true })
+
+function onOpen(value: boolean) {
   open.value = value
 }
 

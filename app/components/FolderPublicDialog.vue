@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { FolderNode } from '#shared/types/memo'
 
+const props = defineProps<{ initialPath?: string; initialValue?: boolean }>()
+const emit = defineEmits<{ closed: [] }>()
+
 const { tree, refresh } = useMemoTree()
 const queue = useStructureQueue()
 const activeMemo = useActiveMemo()
@@ -65,6 +68,16 @@ async function submit() {
   }
 }
 
+watch(target, (value, previous) => {
+  if (previous !== null && value === null) emit('closed')
+})
+onMounted(() => {
+  if (props.initialPath !== undefined && props.initialValue !== undefined) {
+    void show(props.initialPath, props.initialValue).then(() => {
+      if (target.value === null) emit('closed')
+    })
+  }
+})
 onBeforeUnmount(() => sequence++)
 defineExpose({ show })
 </script>

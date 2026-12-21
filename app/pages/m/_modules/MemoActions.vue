@@ -9,8 +9,10 @@
  * 삭제는 휴지통으로 옮기는 것이라 확인창 대신 「되돌리기」 알림을 준다.
  */
 import type { DropdownMenuItem } from '@nuxt/ui'
-import MemoHistoryDialog from './MemoHistoryDialog.vue'
-import MemoSaveTemplateDialog from './MemoSaveTemplateDialog.vue'
+
+const FolderPickDialog = defineAsyncComponent(() => import('~/components/FolderPickDialog.vue'))
+const MemoHistoryDialog = defineAsyncComponent(() => import('./MemoHistoryDialog.vue'))
+const MemoSaveTemplateDialog = defineAsyncComponent(() => import('./MemoSaveTemplateDialog.vue'))
 
 const props = defineProps<{
   memoId: () => string
@@ -34,6 +36,8 @@ const historyDialog = useTemplateRef<{ show: () => Promise<void> }>('historyDial
 const saveTemplateDialog = useTemplateRef<{ show: () => void }>('saveTemplateDialog')
 
 const moveOpen = ref(false)
+const historyOpen = ref(false)
+const saveTemplateOpen = ref(false)
 const removing = ref(false)
 
 /** 트리에 아직 없으면(방금 만든 메모) null — 일반 메모로 본다 */
@@ -45,9 +49,9 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [
     { label: navigation.isFavorite(props.memoId()) ? '즐겨찾기 해제' : '즐겨찾기에 추가', icon: navigation.isFavorite(props.memoId()) ? 'i-material-symbols-star' : 'i-material-symbols-star-outline', disabled: navigation.pending.value, onSelect: toggleFavorite },
     { label: copyLabel, icon: 'i-material-symbols-link', slot: 'copy-link', onSelect: () => void share.copyMemoAddress(props.memoId()) },
-    { label: '수정 이력', icon: 'i-material-symbols-history', onSelect: () => void historyDialog.value?.show() },
+    { label: '수정 이력', icon: 'i-material-symbols-history', onSelect: openHistory },
     ...(props.openSource ? [{ label: 'Markdown 원문 편집', icon: 'i-material-symbols-code', onSelect: () => void props.openSource?.() }] : []),
-    { label: '템플릿으로 저장', icon: 'i-material-symbols-note-stack-add-outline', onSelect: () => saveTemplateDialog.value?.show() },
+    { label: '템플릿으로 저장', icon: 'i-material-symbols-note-stack-add-outline', onSelect: openSaveTemplate },
   ],
   done.value === null
     ? [{ label: '할 일로 두기', icon: 'i-material-symbols-add-task', onSelect: () => void todo.setDone(props.memoId(), false) }]
@@ -61,6 +65,16 @@ const items = computed<DropdownMenuItem[][]>(() => [
   [{ label: '폴더 이동', icon: 'i-material-symbols-drive-file-move-outline', onSelect: () => (moveOpen.value = true) }],
   [{ label: '휴지통으로', icon: 'i-material-symbols-delete-outline', color: 'error', onSelect: remove }],
 ])
+
+function openHistory() {
+  if (historyDialog.value) void historyDialog.value.show()
+  else historyOpen.value = true
+}
+
+function openSaveTemplate() {
+  if (saveTemplateDialog.value) saveTemplateDialog.value.show()
+  else saveTemplateOpen.value = true
+}
 
 async function toggleFavorite() {
   if (!(await navigation.toggleFavorite(props.memoId()))) {
@@ -121,7 +135,7 @@ async function remove() {
     </UTooltip>
   </UDropdownMenu>
 
-  <FolderPickDialog v-model:open="moveOpen" title="폴더 이동" :current="folder" @pick="move" />
-  <MemoHistoryDialog ref="historyDialog" :memo-id="props.memoId" :version="props.version" :flush="props.flush" :current-content="props.currentContent" :current-title="props.title" />
-  <MemoSaveTemplateDialog ref="saveTemplateDialog" :memo-id="props.memoId" :version="props.version" :flush="props.flush" :title="props.title" />
+  <FolderPickDialog v-if="moveOpen" v-model:open="moveOpen" title="폴더 이동" :current="folder" @pick="move" />
+  <MemoHistoryDialog v-if="historyOpen" ref="historyDialog" auto-open :memo-id="props.memoId" :version="props.version" :flush="props.flush" :current-content="props.currentContent" :current-title="props.title" @closed="historyOpen = false" />
+  <MemoSaveTemplateDialog v-if="saveTemplateOpen" ref="saveTemplateDialog" auto-open :memo-id="props.memoId" :version="props.version" :flush="props.flush" :title="props.title" @closed="saveTemplateOpen = false" />
 </template>

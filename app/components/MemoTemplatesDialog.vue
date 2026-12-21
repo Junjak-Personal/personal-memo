@@ -2,6 +2,9 @@
 import { isNavigationFailure } from 'vue-router'
 import type { FolderNode, Memo } from '#shared/types/memo'
 
+const props = defineProps<{ autoOpen?: boolean; initialFolder?: string }>()
+const emit = defineEmits<{ closed: [] }>()
+
 const active = useActiveMemo()
 const queue = useStructureQueue()
 const { refresh, ensure } = useMemoTree()
@@ -48,6 +51,12 @@ async function create() {
   const memo = await templates.create(folder.value === '/' ? '' : folder.value)
   if (memo) await openCreated(memo)
 }
+watch(open, (value, previous) => {
+  if (previous && !value) emit('closed')
+})
+onMounted(() => {
+  if (props.autoOpen) void show(props.initialFolder ?? '').then(() => { if (!open.value) emit('closed') })
+})
 defineExpose({ show })
 </script>
 

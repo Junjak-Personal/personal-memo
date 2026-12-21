@@ -12,12 +12,21 @@
     return
   }
   if (location.origin !== site.origin) return
-  // 서버를 갱신하기 전 저장된 WebKit HTTP 캐시도 재사용하지 않는다.
-  // URL·쿠키·본문·인증 처리는 기존 웹 그대로 두고 같은 출처 API의 캐시만 끈다.
+  // 불변 정적 자산·아이콘 API 는 브라우저/WebKit HTTP 캐시를 허용하고, 세션·메모·동적 API 는 no-store 경계를 유지한다.
+  const IMMUTABLE_API_PREFIXES = ['/api/_nuxt_icon/', '/api/files/', '/api/originals/']
+  const isImmutableApiRead = (pathname, method) => {
+    const normalized = method.toUpperCase()
+    if (normalized !== 'GET' && normalized !== 'HEAD') return false
+    return IMMUTABLE_API_PREFIXES.some(prefix => pathname.startsWith(prefix))
+  }
   const fetch = window.fetch.bind(window)
   window.fetch = (input, options) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href)
-    return fetch(input, url.origin === site.origin && url.pathname.startsWith('/api/')
+    const method = options?.method ?? (typeof input === 'object' && input !== null && !(input instanceof URL) && typeof input.method === 'string' ? input.method : 'GET')
+    const bypassCache = url.origin === site.origin
+      && url.pathname.startsWith('/api/')
+      && !isImmutableApiRead(url.pathname, method)
+    return fetch(input, bypassCache
       ? { ...options, cache: 'no-store' }
       : options)
   }

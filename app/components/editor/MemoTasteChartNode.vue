@@ -8,7 +8,13 @@ import {
 } from '~/utils/memo-taste-chart'
 
 const TastingProfileChart = defineAsyncComponent({
-  loader: () => import('@junjak-personal/design-system-vue/charts').then(module => module.TastingProfileChart),
+  loader: async () => {
+    const [charts] = await Promise.all([
+      import('@junjak-personal/design-system-vue/charts'),
+      import('~/assets/css/memo-taste-chart.css'),
+    ])
+    return charts.TastingProfileChart
+  },
   loadingComponent: () => h('div', { class: 'px-3 py-4 text-sm text-muted', role: 'status' }, '시음 차트를 불러오는 중입니다.'),
   errorComponent: () => h('div', { class: 'px-3 py-4 text-sm text-error', role: 'alert' }, '시음 차트를 불러오지 못했습니다.'),
 })

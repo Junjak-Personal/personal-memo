@@ -60,10 +60,111 @@ pub fn allows_attachment_download(site: &Url, url: &Url) -> bool {
     let Some(id) = url.path().strip_prefix("/api/attachments/") else {
         return false;
     };
+    is_ulid(id)
+}
+
+pub fn resolve_widget_url(site: &Url, url: &Url, allowed_scheme: &str) -> Option<Url> {
+    if allowed_scheme.is_empty()
+        || !url.scheme().eq_ignore_ascii_case(allowed_scheme)
+        || url.cannot_be_a_base()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+
+    let target = match url.host_str() {
+        Some("todo") if url.path().is_empty() => site.join("/todo").ok()?,
+        Some("memo") => {
+            let segment = url.path().strip_prefix('/')?;
+            if segment.is_empty() || segment.contains('/') {
+                return None;
+            }
+            let id = percent_decode_utf8(segment)?;
+            if !is_memo_id(&id) {
+                return None;
+            }
+            let encoded = percent_encode_segment(&id);
+            site.join(&format!("/m/{encoded}")).ok()?
+        }
+        _ => return None,
+    };
+
+    (destination(site, &target) == Destination::Memo).then_some(target)
+}
+
+fn is_ulid(id: &str) -> bool {
     id.len() == 26
         && id
             .bytes()
             .all(|byte| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&byte))
+}
+
+fn is_memo_id(id: &str) -> bool {
+    if is_ulid(id) {
+        return true;
+    }
+    // 가져온 마크다운 파일도 저장 전에는 p:<상대 경로>를 메모 ID로 쓴다.
+    let Some(relative) = id.strip_prefix("p:") else {
+        return false;
+    };
+    if !relative.to_ascii_lowercase().ends_with(".md")
+        || id.contains('\\')
+        || id.chars().any(char::is_control)
+    {
+        return false;
+    }
+    relative
+        .split('/')
+        .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
+}
+
+fn percent_decode_utf8(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = hex_value(bytes[i + 1])?;
+            let lo = hex_value(bytes[i + 2])?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_encode_segment(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0F) as usize] as char);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -131,6 +232,7 @@ mod tests {
             ("blob:https://memo.jun-devlog.win/abc", Destination::Blocked),
             ("about:blank", Destination::Blocked),
             ("memo://open", Destination::Blocked),
+            ("win.jundevlog.memo.desktop://todo", Destination::Blocked),
         ] {
             assert_eq!(
                 destination(&site, &Url::parse(value).unwrap()),
@@ -162,6 +264,89 @@ mod tests {
                 &site,
                 &Url::parse(&url).unwrap()
             ));
+        }
+    }
+
+    #[test]
+    fn widget_urls_allow_only_todo_list_or_valid_memo_ids() {
+        let site = site_url(false, None).unwrap();
+        let scheme = "win.jundevlog.memo.desktop";
+        let memo = "01K7X3TPHRS5WTGX7WV7KZ6TNM";
+
+        assert_eq!(
+            resolve_widget_url(
+                &site,
+                &Url::parse(&format!("{scheme}://todo")).unwrap(),
+                scheme
+            )
+            .map(|u| u.to_string()),
+            Some("https://memo.jun-devlog.win/todo".into())
+        );
+        assert_eq!(
+            resolve_widget_url(
+                &site,
+                &Url::parse(&format!("{scheme}://memo/{memo}")).unwrap(),
+                scheme
+            )
+            .map(|u| u.to_string()),
+            Some(format!("https://memo.jun-devlog.win/m/{memo}"))
+        );
+        assert_eq!(
+            resolve_widget_url(
+                &site,
+                &Url::parse(&format!(
+                    "{scheme}://memo/p%3A%ED%95%A0%20%EC%9D%BC%2Ffixture.md"
+                ))
+                .unwrap(),
+                scheme
+            )
+            .map(|u| u.to_string()),
+            Some("https://memo.jun-devlog.win/m/p%3A%ED%95%A0%20%EC%9D%BC%2Ffixture.md".into())
+        );
+
+        let local_site = site_url(true, Some("http://localhost:4710/")).unwrap();
+        let local_scheme = "win.jundevlog.memo.desktop.local-test";
+        assert_eq!(
+            resolve_widget_url(
+                &local_site,
+                &Url::parse(&format!("{local_scheme}://todo")).unwrap(),
+                local_scheme
+            )
+            .map(|u| u.to_string()),
+            Some("http://localhost:4710/todo".into())
+        );
+
+        for blocked in [
+            format!("{scheme}://todo/"),
+            format!("{scheme}://todo?next=/login"),
+            format!("{scheme}://todo#hash"),
+            format!("{scheme}://user@todo"),
+            format!("{scheme}://todo:443"),
+            format!("{scheme}://memo/"),
+            format!("{scheme}://memo/not-a-ulid"),
+            format!("{scheme}://memo/{memo}/extra"),
+            format!("{scheme}://memo/.."),
+            format!("{scheme}://memo/foo/{memo}"),
+            format!("{scheme}://memo/p%3A..%2Ffixture.md"),
+            format!("{scheme}://memo/p%3A%2E%2E%2Ffixture.md"),
+            format!("{scheme}://memo/p%3Afoo%2F..%2Ffixture.md"),
+            format!("{scheme}://memo/p%3A.%2Ffixture.md"),
+            format!("{scheme}://memo/p%3A%2Ffixture.md"),
+            format!("{scheme}://memo/p%3Afoo%5Cbar.md"),
+            format!("{scheme}://memo/p%3Afoo%0Abar.md"),
+            format!("{scheme}://memo/p%3Afixture.txt"),
+            format!("{scheme}://memo/%ZZ"),
+            format!("{scheme}://other/{memo}"),
+            "https://todo".into(),
+            "win.jundevlog.memo.desktop.local-test://todo".into(),
+            "win.jundevlog.memo://todo".into(),
+            format!("{scheme}:todo"),
+        ] {
+            assert_eq!(
+                resolve_widget_url(&site, &Url::parse(&blocked).unwrap(), scheme),
+                None,
+                "{blocked}"
+            );
         }
     }
 }

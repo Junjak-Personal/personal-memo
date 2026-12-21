@@ -9,9 +9,10 @@
 /* Begin PBXBuildFile section */
 		DA59340C21A7000000000001 /* MemoTodoWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DA59340C21A7000000000005 /* MemoTodoWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DA59340C21A7000000000002 /* MemoTodoWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA59340C21A7000000000006 /* MemoTodoWidget.swift */; };
-		DA59340C21A7000000000003 /* MemoTodoSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA59340C21A7000000000010 /* MemoTodoSnapshot.swift */; };
-		DA59340C21A7000000000004 /* MemoTodoSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA59340C21A7000000000010 /* MemoTodoSnapshot.swift */; };
 		DA59340C21A7000000000011 /* MemoTodoWidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA59340C21A7000000000012 /* MemoTodoWidgetBridge.swift */; };
+		DA59340C21A7000000000031 /* MemoTodoWidgetCore in Frameworks */ = {isa = PBXBuildFile; productRef = DA59340C21A7000000000034 /* MemoTodoWidgetCore */; };
+		DA59340C21A7000000000032 /* MemoTodoWidgetCore in Frameworks */ = {isa = PBXBuildFile; productRef = DA59340C21A7000000000035 /* MemoTodoWidgetCore */; };
+		DA59340C21A7000000000033 /* MemoTodoWidgetCore in Frameworks */ = {isa = PBXBuildFile; productRef = DA59340C21A7000000000036 /* MemoTodoWidgetCore */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		19813F2B2E835F73F6CE3176 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3953758A1047266ADE94ABA /* ShareViewController.swift */; };
 		1FBAD53421DA0D1A4BDBF8CE /* MemoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 377C318597D1E888EA7BEFA2 /* MemoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -84,7 +85,6 @@
 		DA59340C21A7000000000007 /* MemoTodoWidget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = MemoTodoWidget.xcconfig; sourceTree = "<group>"; };
 		DA59340C21A7000000000008 /* MemoTodoWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MemoTodoWidget.entitlements; sourceTree = "<group>"; };
 		DA59340C21A7000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		DA59340C21A7000000000010 /* MemoTodoSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoTodoSnapshot.swift; sourceTree = "<group>"; };
 		DA59340C21A7000000000012 /* MemoTodoWidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoTodoWidgetBridge.swift; sourceTree = "<group>"; };
 		0E47455760BA59DE60B59DA0 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		0FB6697501DA3E2260D86138 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -121,11 +121,20 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		DA59340C21A7000000000037 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DA59340C21A7000000000032 /* MemoTodoWidgetCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		5A26BA61EA9F379D7327C661 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				DA73AD5E12DA2DF06A392E16 /* Pods_RunnerTests.framework in Frameworks */,
+				DA59340C21A7000000000033 /* MemoTodoWidgetCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -142,6 +151,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CCF80787AEB0DF985EA3D962 /* Pods_Runner.framework in Frameworks */,
+				DA59340C21A7000000000031 /* MemoTodoWidgetCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -185,7 +195,6 @@
 			isa = PBXGroup;
 			children = (
 				135233CC3ADE9A26900DC9F9 /* MemoInbox.swift */,
-				DA59340C21A7000000000010 /* MemoTodoSnapshot.swift */,
 			);
 			name = Shared;
 			path = Shared;
@@ -284,12 +293,16 @@
 			buildConfigurationList = DA59340C21A7000000000019 /* Build configuration list for PBXNativeTarget "MemoTodoWidget" */;
 			buildPhases = (
 				DA59340C21A7000000000020 /* Sources */,
+				DA59340C21A7000000000037 /* Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = MemoTodoWidget;
+			packageProductDependencies = (
+				DA59340C21A7000000000035 /* MemoTodoWidgetCore */,
+			);
 			productName = MemoTodoWidget;
 			productReference = DA59340C21A7000000000005 /* MemoTodoWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -309,6 +322,9 @@
 				331C8086294A63A400263BE5 /* PBXTargetDependency */,
 			);
 			name = RunnerTests;
+			packageProductDependencies = (
+				DA59340C21A7000000000036 /* MemoTodoWidgetCore */,
+			);
 			productName = RunnerTests;
 			productReference = 331C8081294A63A400263BE5 /* RunnerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -334,6 +350,9 @@
 				DA59340C21A7000000000021 /* PBXTargetDependency */,
 			);
 			name = Runner;
+			packageProductDependencies = (
+				DA59340C21A7000000000034 /* MemoTodoWidgetCore */,
+			);
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
@@ -384,6 +403,9 @@
 				Base,
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
+			packageReferences = (
+				DA59340C21A7000000000030 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */,
+			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -525,7 +547,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				DA59340C21A7000000000002 /* MemoTodoWidget.swift in Sources */,
-				DA59340C21A7000000000003 /* MemoTodoSnapshot.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -554,7 +575,6 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				AB34C378BB086A5CCBD9AA71 /* MemoInbox.swift in Sources */,
-				DA59340C21A7000000000004 /* MemoTodoSnapshot.swift in Sources */,
 				DA59340C21A7000000000011 /* MemoTodoWidgetBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1042,6 +1062,31 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		DA59340C21A7000000000030 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../shared-apple/MemoTodoWidgetCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		DA59340C21A7000000000034 /* MemoTodoWidgetCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DA59340C21A7000000000030 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */;
+			productName = MemoTodoWidgetCore;
+		};
+		DA59340C21A7000000000035 /* MemoTodoWidgetCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DA59340C21A7000000000030 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */;
+			productName = MemoTodoWidgetCore;
+		};
+		DA59340C21A7000000000036 /* MemoTodoWidgetCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DA59340C21A7000000000030 /* XCLocalSwiftPackageReference "../../shared-apple/MemoTodoWidgetCore" */;
+			productName = MemoTodoWidgetCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 97C146E61CF9000F007C117D /* Project object */;
 }

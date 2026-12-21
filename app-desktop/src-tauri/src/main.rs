@@ -2,7 +2,11 @@
 
 mod policy;
 
+#[cfg(target_os = "macos")]
+use policy::resolve_widget_url;
 use policy::{allows_attachment_download, destination, is_app, site_url, Destination};
+#[cfg(target_os = "macos")]
+use std::ffi::{c_char, CString};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -14,6 +18,22 @@ use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 static RECOVERY_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn memo_mac_widget_bridge_start(site: *const c_char);
+}
+
+#[cfg(target_os = "macos")]
+fn start_mac_widget_bridge(site: &Url) {
+    if let Ok(c_site) = CString::new(site.as_str()) {
+        // SAFETY: `c_site` is a valid NUL-terminated UTF-8 C string for the duration of the call,
+        // and the Swift `@_cdecl` entry point copies it immediately before returning.
+        unsafe {
+            memo_mac_widget_bridge_start(c_site.as_ptr());
+        }
+    }
+}
 
 // 외부 링크 반복 클릭으로 브라우저 창이 쌓이지 않게 한다. 주소/토큰은 로그에 남기지 않는다.
 fn open_external(url: &Url, last_open: &Mutex<Option<Instant>>) {
@@ -34,7 +54,10 @@ fn main() {
     let site = site_url(local, option_env!("MEMO_DESKTOP_DEV_URL"))
         .expect("Memo 개발 서버 설정을 확인하세요");
     let setup_site = site.clone();
-    tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    let run_site = site;
+
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let connect = MenuItem::with_id(
@@ -121,6 +144,10 @@ fn main() {
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .disable_drag_drop_handler()
                 .build()?;
+
+            #[cfg(target_os = "macos")]
+            start_mac_widget_bridge(&setup_site);
+
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -162,6 +189,26 @@ fn main() {
                 _ => {}
             }
         })
-        .run(tauri::generate_context!())
-        .expect("Memo를 실행하지 못했습니다");
+        .build(tauri::generate_context!())
+        .expect("Memo를 초기화하지 못했습니다");
+
+    app.run(move |app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = event {
+            let allowed_scheme = app_handle.config().identifier.as_str();
+            if let Some(target) = urls
+                .iter()
+                .find_map(|url| resolve_widget_url(&run_site, url, allowed_scheme))
+            {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                    let _ = window.navigate(target);
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

@@ -108,6 +108,12 @@ function mount(disabled = false, editable = true) {
   const toast = { add: vi.fn() }
   const emitted = vi.fn()
   const sidebarOpen = ref(false)
+  const headerMode = ref<'normal' | 'block-move' | 'find'>('normal')
+  const appHeader = {
+    mode: headerMode,
+    setMode: (next: 'normal' | 'block-move' | 'find') => { headerMode.value = next },
+    clearMode: (expected: 'normal' | 'block-move' | 'find') => { if (headerMode.value === expected) headerMode.value = 'normal' },
+  }
   const editor = {
     state: EditorState.create({ doc: schema.node('doc', null, ['A', 'B', 'C'].map(text => schema.node('paragraph', null, schema.text(text)))), plugins: [history()] }),
     isDestroyed: false,
@@ -144,6 +150,7 @@ function mount(disabled = false, editable = true) {
     },
     ref, shallowRef, computed, watch: Vue.watch, useToast: () => toast,
     useMobileMenuNavigation: () => ({ open: sidebarOpen }),
+    useAppHeader: () => appHeader,
     nextTick: (callback: () => void) => { callback(); return Promise.resolve() },
     onMounted: (callback: () => void) => mounted.push(callback),
     onBeforeUnmount: (callback: () => void) => unmounted.push(callback),
@@ -168,7 +175,7 @@ function mount(disabled = false, editable = true) {
   function pointer(target: Element, x = 350, y = 120, id = 1, pointerType = 'mouse'): PointerEvent {
     return { currentTarget: target, clientX: x, clientY: y, pointerId: id, pointerType, isPrimary: true, button: 0, preventDefault: vi.fn() } as unknown as PointerEvent
   }
-  return { setup, props, editor, dom, panel, content, selection, window, document, media, observers, frames, subscribers, toast, emitted, sidebarOpen, flushFrames, enter, pointer, unmount: () => unmounted.forEach(callback => callback()) }
+  return { setup, props, editor, dom, panel, content, selection, window, document, media, observers, frames, subscribers, toast, emitted, sidebarOpen, headerMode, flushFrames, enter, pointer, unmount: () => unmounted.forEach(callback => callback()) }
 }
 
 describe('모바일 블록 이동의 실제 setup 동작', () => {
@@ -333,22 +340,25 @@ describe('모바일 블록 이동의 실제 setup 동작', () => {
     expect(h.editor.view.dispatch).toHaveBeenCalledTimes(2)
   })
 
-  it('진입·완료는 기존 메모 메뉴와 같은 ghost 아이콘 버튼이고 화면 안내/모달을 만들지 않는다', () => {
+  it('이동 모드 진입 시 컨텍스트 헤더로 전환하고 완료 버튼은 44px 터치 영역과 모달 없는 구조를 유지한다', () => {
     const h = mount()
-    const entry = templateButton(h, 'start')
-    expect(entry.type).toBe('UButton')
-    expect(entry.props).toMatchObject({ icon: 'i-material-symbols-drag-indicator', color: 'neutral', variant: 'ghost', 'aria-label': '블록 이동' })
-    expect(entry.props!.class).toContain('size-11')
+    expect(h.headerMode.value).toBe('normal')
     h.enter()
+    expect(h.headerMode.value).toBe('block-move')
+    const headerTeleport = templateNodes(h).find(node => node.type === Vue.Teleport && node.props!.to === '#app-header-context')
+    expect(headerTeleport).toBeDefined()
     const done = templateButton(h, 'done')
-    expect(done.props).toMatchObject({ icon: 'i-material-symbols-check', color: 'neutral', variant: 'ghost', 'aria-label': '블록 이동 완료' })
+    expect(done.props).toMatchObject({ color: 'primary', variant: 'soft', 'aria-label': '블록 이동 완료' })
+    expect(done.props!.class).toContain('min-h-11')
     const nodes = templateNodes(h)
     expect(nodes.some(node => node.type === 'UModal' || node.props?.['data-testid'] === 'memo-block-move-hint')).toBe(false)
-    for (const node of nodes.filter(node => node.type === 'UButton')) {
+    for (const node of nodes.filter(node => node.type === 'UButton' && node.props?.['data-testid'] !== 'memo-block-move-done')) {
       expect(node.props!.variant).toBe('ghost')
       expect(node.props!.class).toContain('size-11')
       expect(node.children).toBeNull()
     }
+    h.setup.finish()
+    expect(h.headerMode.value).toBe('normal')
   })
 
   it('실제 손잡이 템플릿은 탭 모달 없이 방향키로 이동하고 패널 안에서만 표시된다', () => {

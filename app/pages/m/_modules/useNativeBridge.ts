@@ -1,13 +1,15 @@
 /**
  * 폰 껍데기(app-ios)의 네이티브 툴바와 에디터를 잇는다 (설계문서 §10.2).
  *
- * 네이티브 → 웹: window.memoEditor.exec(명령)   — 서식 로직은 여기(웹)에만 있다
+ * 네이티브 → 웹: window.memoEditor.exec(명령, 선택적 페이로드) — 서식 로직은 여기(웹)에만 있다
  * 웹 → 네이티브: MemoNative.postMessage({ type: 'focus' | 'blur' | 'state', … })
  *
  * 🔴 계약의 «모양»을 바꾸지 않는다. 껍데기는 기기에 설치돼 있고 웹은 따로 배포되므로 둘의 버전은
  *    언제든 어긋난다 (pic-blog 에서 한 번 깨졌다). 새 명령·새 상태는 «추가»만 한다 — 모르는 쪽은 무시한다.
  */
 import type { Editor } from '@tiptap/vue-3'
+import { applyMemoPaste } from '~/utils/editor-paste'
+import type {} from '~/utils/editor-interactions'
 
 export type NativeCommand =
   | 'block'
@@ -22,6 +24,12 @@ export type NativeCommand =
   | 'image'
   | 'undo'
   | 'redo'
+  | 'indent'
+  | 'outdent'
+  | 'toggleTask'
+  | 'pastePlain'
+  | 'pasteMarkdown'
+  | 'blur'
 
 interface NativeChannel {
   postMessage: (message: string) => void
@@ -29,7 +37,7 @@ interface NativeChannel {
 
 interface NativeWindow extends Window {
   MemoNative?: NativeChannel
-  memoEditor?: { exec: (command: NativeCommand) => void }
+  memoEditor?: { exec: (command: NativeCommand, payload?: string) => void }
 }
 
 /** 껍데기 안인가 — webview_flutter 가 문서보다 먼저 MemoNative 를 심는다 */
@@ -108,6 +116,9 @@ export function useNativeBridge(getEditor: () => Editor | undefined, onLink: () 
   }
 
   function stateOf(editor: Editor) {
+    const inTableOrCode = editor.isActive('table') || editor.isActive('codeBlock')
+    const inTaskItem = !inTableOrCode && editor.isActive('taskItem')
+    const inList = !inTableOrCode && (inTaskItem || editor.isActive('listItem'))
     return {
       bold: editor.isActive('bold'),
       italic: editor.isActive('italic'),
@@ -117,12 +128,35 @@ export function useNativeBridge(getEditor: () => Editor | undefined, onLink: () 
       heading: [1, 2, 3].find((level) => editor.isActive('heading', { level })) ?? 0,
       canUndo: editor.can().undo(),
       canRedo: editor.can().redo(),
+      inList,
+      inTaskItem,
+      canIndent: inList && editor.can().indentMemoList(),
+      canOutdent: inList && editor.can().outdentMemoList(),
     }
   }
 
-  function exec(command: NativeCommand) {
+  function pasteNative(editor: Editor, mode: 'plain' | 'markdown', payload?: string) {
+    if (typeof payload === 'string') {
+      if (!payload) return
+      editor.commands.focus()
+      applyMemoPaste(editor, payload, '', mode)
+      return
+    }
+    void navigator.clipboard?.readText?.().then((text) => {
+      if (!text || editor.isDestroyed || !editor.isEditable) return
+      editor.commands.focus()
+      applyMemoPaste(editor, text, '', mode)
+    }).catch(() => {})
+  }
+
+  function exec(command: NativeCommand, payload?: string) {
     const editor = getEditor()
-    if (!editor || !editor.isEditable || documentPending.value) return
+    if (!editor || documentPending.value) return
+    if (command === 'blur') {
+      editor.commands.blur()
+      return
+    }
+    if (!editor.isEditable) return
     const chain = editor.chain().focus()
     switch (command) {
       // `/` 를 넣으면 블록 메뉴가 뜬다 — 키보드에서 기호판으로 바꾸지 않아도 되게
@@ -158,6 +192,21 @@ export function useNativeBridge(getEditor: () => Editor | undefined, onLink: () 
         break
       case 'redo':
         chain.redo().run()
+        break
+      case 'indent':
+        chain.indentMemoList().run()
+        break
+      case 'outdent':
+        chain.outdentMemoList().run()
+        break
+      case 'toggleTask':
+        chain.toggleMemoTask().run()
+        break
+      case 'pastePlain':
+        pasteNative(editor, 'plain', payload)
+        break
+      case 'pasteMarkdown':
+        pasteNative(editor, 'markdown', payload)
         break
     }
   }

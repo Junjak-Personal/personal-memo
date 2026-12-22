@@ -45,6 +45,7 @@ const dnd = useTreeDragDrop({ onRelocated: relocate, onReorder, pinned: (key) =>
 const todo = useTodo()
 const activeMemo = useActiveMemo()
 const navigation = useMemoNavigation()
+const header = useAppHeader()
 const quickSwitch = useTemplateRef<{ show: () => void }>('quickSwitch')
 const templatesDialog = useTemplateRef<{ show: (folder?: string) => Promise<void> }>('templatesDialog')
 const folderPublicDialog = useTemplateRef<{ show: (path: string, value: boolean) => Promise<void> }>('folderPublicDialog')
@@ -140,6 +141,7 @@ const links = computed<FooterLink[]>(() => [
 
 /** ⋯ 메뉴 — 잘 안 가는 것들 */
 const moreMenu: SidebarMenuItem[] = [
+  { label: '동기화·새로고침', icon: 'i-material-symbols-sync', testId: 'sidebar-sync-button', onSelect: () => { sidebarOpen.value = false; header.openSyncSheet() } },
   { label: '내 템플릿', icon: 'i-material-symbols-note-stack-outline', testId: 'sidebar-templates-button', onSelect: () => void showTemplates() },
   { label: '휴지통', icon: 'i-material-symbols-delete-outline', to: '/trash', testId: 'sidebar-trash-link' },
   { label: 'AI 연결', icon: 'i-material-symbols-smart-toy-outline', to: '/ai', testId: 'sidebar-ai-link' },
@@ -739,7 +741,7 @@ async function logout() {
         icon="i-lucide-chevrons-left"
         color="neutral"
         variant="ghost"
-        class="size-10 shrink-0 justify-center"
+        class="size-11 shrink-0 justify-center"
         aria-label="메뉴 닫기"
         data-testid="sidebar-menu-close"
         @click="toggle"

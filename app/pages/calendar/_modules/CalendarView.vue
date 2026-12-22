@@ -63,15 +63,19 @@ function titleOf(memoId: string) {
 
 <template>
   <div class="flex w-full min-w-0 flex-col lg:min-h-0">
-    <Teleport to="#app-header-title" defer>{{ monthLabel }}</Teleport>
+    <Teleport to="#app-header-title" defer>
+      <span class="lg:hidden">캘린더</span>
+      <span class="hidden lg:inline">{{ monthLabel }}</span>
+    </Teleport>
     <Teleport to="#app-header-actions" defer>
-      <UButton color="neutral" variant="outline" size="sm" data-testid="calendar-today-button" @click="go(today.slice(0, 7), today)">
+      <UButton color="neutral" variant="outline" size="sm" class="hidden lg:inline-flex" data-testid="calendar-today-button" @click="go(today.slice(0, 7), today)">
         오늘
       </UButton>
       <UButton
         icon="i-material-symbols-chevron-left"
         color="neutral"
         variant="ghost"
+        class="hidden lg:inline-flex"
         aria-label="이전 달"
         data-testid="calendar-prev-button"
         @click="go(shiftMonth(month, -1))"
@@ -80,11 +84,47 @@ function titleOf(memoId: string) {
         icon="i-material-symbols-chevron-right"
         color="neutral"
         variant="ghost"
+        class="hidden lg:inline-flex"
         aria-label="다음 달"
         data-testid="calendar-next-button"
         @click="go(shiftMonth(month, 1))"
       />
     </Teleport>
+
+    <!-- 모바일: 44px 터치 타깃을 확보한 월 이동 서브 바 -->
+    <div class="flex items-center justify-between gap-2 border-b border-default bg-default px-3 py-1.5 lg:hidden" data-testid="calendar-mobile-nav">
+      <div class="flex items-center gap-1">
+        <UButton
+          icon="i-material-symbols-chevron-left"
+          color="neutral"
+          variant="ghost"
+          class="size-11 justify-center"
+          aria-label="이전 달"
+          data-testid="calendar-mobile-prev-button"
+          @click="go(shiftMonth(month, -1))"
+        />
+        <span class="min-w-28 text-center text-sm font-semibold">{{ monthLabel }}</span>
+        <UButton
+          icon="i-material-symbols-chevron-right"
+          color="neutral"
+          variant="ghost"
+          class="size-11 justify-center"
+          aria-label="다음 달"
+          data-testid="calendar-mobile-next-button"
+          @click="go(shiftMonth(month, 1))"
+        />
+      </div>
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="min-h-11 shrink-0 px-3.5"
+        data-testid="calendar-mobile-today-button"
+        @click="go(today.slice(0, 7), today)"
+      >
+        오늘
+      </UButton>
+    </div>
 
     <div class="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
       <section class="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto" :aria-busy="status === 'pending'">

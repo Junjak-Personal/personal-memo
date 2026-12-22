@@ -37,10 +37,11 @@ const message = computed(() => {
 </script>
 
 <template>
+  <!-- 모바일은 MemoSyncStatus 통합 상태 칩으로 처리하고, 데스크톱만 헤더에 고정 폭으로 표시한다 -->
   <component
     :is="failed ? 'button' : 'div'"
     :type="failed ? 'button' : undefined"
-    class="flex size-11 shrink-0 items-center justify-center gap-1 rounded-md text-xs lg:h-8 lg:w-24 lg:justify-end"
+    class="hidden h-8 w-24 shrink-0 items-center justify-end gap-1 rounded-md text-xs lg:flex"
     :class="[view.class, failed && 'cursor-pointer border border-error/50 px-1.5 py-0.5 hover:bg-error/10']"
     :title="message"
     :aria-label="message"
@@ -49,6 +50,6 @@ const message = computed(() => {
     @click="failed && emit('retry')"
   >
     <UIcon :name="view.icon" class="size-4 shrink-0" :class="state.status === 'saving' && 'animate-spin'" />
-    <span class="hidden truncate lg:inline">{{ view.text }}</span>
+    <span class="truncate">{{ view.text }}</span>
   </component>
 </template>

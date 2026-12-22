@@ -22,10 +22,10 @@ async function showTemplates(folder = '') {
       <img src="/memo-logo.png" alt="" aria-hidden="true" width="80" height="80" class="size-20 object-contain" />
       <p class="text-muted">
         <span class="hidden lg:inline">왼쪽 목록에서 메모를 고르거나 새로 만드세요</span>
-        <span class="lg:hidden">≡ 를 눌러 목록을 열거나 새로 만드세요</span>
+        <span class="lg:hidden">» 를 눌러 목록을 열거나 새로 만드세요</span>
       </p>
-      <UDropdownMenu :items="creationItems('', showTemplates)">
-        <UButton icon="i-material-symbols-add" :loading="creating" data-testid="home-new-button">
+      <UDropdownMenu :items="creationItems('', showTemplates)" :ui="{ item: 'min-h-11 lg:min-h-0' }">
+        <UButton icon="i-material-symbols-add" class="min-h-11 px-4 lg:min-h-9" :loading="creating" data-testid="home-new-button">
           새 메모
         </UButton>
         <template #item-label="{ item }">

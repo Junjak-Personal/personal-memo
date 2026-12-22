@@ -46,16 +46,18 @@ async function toggle(memo: MemoMeta) {
         끝낸 할 일이 없습니다
       </div>
       <ul v-else class="flex flex-col divide-y divide-default" data-testid="todo-done-list">
-        <li v-for="memo in items" :key="memo.id" class="flex items-center gap-3 py-2.5" :data-testid="`todo-done-item-${memo.id}`">
-          <UCheckbox
-            :model-value="memo.done === true"
-            :disabled="todo.pending.value.includes(memo.id)"
-            :aria-label="memo.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
-            size="lg"
-            data-testid="todo-done-check"
-            @update:model-value="toggle(memo)"
-          />
-          <NuxtLink :to="memoPath(memo.id)" class="min-w-0 flex-1">
+        <li v-for="memo in items" :key="memo.id" class="flex min-h-14 items-center gap-2 py-1.5" :data-testid="`todo-done-item-${memo.id}`">
+          <span class="-ms-2.5 flex size-11 shrink-0 items-center justify-center">
+            <UCheckbox
+              :model-value="memo.done === true"
+              :disabled="todo.pending.value.includes(memo.id)"
+              :aria-label="memo.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
+              size="lg"
+              data-testid="todo-done-check"
+              @update:model-value="toggle(memo)"
+            />
+          </span>
+          <NuxtLink :to="memoPath(memo.id)" class="flex min-h-11 min-w-0 flex-1 flex-col justify-center">
             <p class="truncate" :class="memo.done ? 'text-muted line-through' : 'font-medium'">{{ memo.title || '제목 없음' }}</p>
             <p v-if="memo.date || memo.folder !== TODO_FOLDER" class="truncate text-xs text-muted">
               <span v-if="memo.date">{{ dateLabel(memo) }}</span>

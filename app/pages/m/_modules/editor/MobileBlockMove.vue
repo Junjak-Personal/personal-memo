@@ -9,6 +9,7 @@ const emit = defineEmits<{ addBlock: [pos: number] }>()
 const active = defineModel<boolean>('active', { default: false })
 const toast = useToast()
 const { open: sidebarOpen } = useMobileMenuNavigation()
+const header = useAppHeader()
 
 interface BlockRow extends TopLevelBlock { top: number; bottom: number; left: number; right: number; handleTop: number; contentLeft: number }
 interface PointerDrag {
@@ -93,6 +94,7 @@ function enter() {
   dom.classList.add('mobile-block-move-active')
   dom.addEventListener('click', preventEditorAction, true)
   active.value = true
+  header.setMode('block-move')
   document.addEventListener('scroll', queueMeasure, true)
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('resize', queueMeasure)
@@ -128,6 +130,7 @@ function finish() {
     props.editor.setEditable(previouslyEditable && !props.disabled, false)
   }
   active.value = false
+  header.clearMode('block-move')
   rows.value = []
   panel = null
   overlayTarget.value = null
@@ -268,51 +271,48 @@ onBeforeUnmount(() => {
   wideScreen?.removeEventListener('change', onWideScreen)
   window.removeEventListener('keydown', onKey)
 })
+defineExpose({ enter, finish })
 </script>
 
 <template>
   <div class="contents">
-    <UButton
-      v-if="!active && !disabled"
-      icon="i-material-symbols-drag-indicator"
-      color="neutral"
-      variant="ghost"
-      class="size-11 justify-center lg:hidden"
-      aria-label="블록 이동"
-      data-testid="memo-block-move-start"
-      @click="enter"
-    />
-    <template v-if="active">
-      <UButton
-        icon="i-material-symbols-undo"
-        color="neutral"
-        variant="ghost"
-        class="size-11 justify-center"
-        aria-label="실행 취소"
-        :disabled="!canUndo || !!drag"
-        data-testid="memo-block-move-undo"
-        @click="undo"
-      />
-      <UButton
-        icon="i-material-symbols-redo"
-        color="neutral"
-        variant="ghost"
-        class="size-11 justify-center"
-        aria-label="다시 실행"
-        :disabled="!canRedo || !!drag"
-        data-testid="memo-block-move-redo"
-        @click="redo"
-      />
-      <UButton
-        icon="i-material-symbols-check"
-        color="neutral"
-        variant="ghost"
-        class="size-11 justify-center"
-        aria-label="블록 이동 완료"
-        data-testid="memo-block-move-done"
-        @click="finish"
-      />
-    </template>
+    <Teleport v-if="active" to="#app-header-context" defer>
+      <div class="flex h-(--ui-header-height) w-full items-center justify-between gap-2" data-testid="memo-block-move-header">
+        <span class="truncate text-sm font-semibold">블록 이동</span>
+        <div class="flex shrink-0 items-center gap-1">
+          <UButton
+            icon="i-material-symbols-undo"
+            color="neutral"
+            variant="ghost"
+            class="size-11 justify-center"
+            aria-label="실행 취소"
+            :disabled="!canUndo || !!drag"
+            data-testid="memo-block-move-undo"
+            @click="undo"
+          />
+          <UButton
+            icon="i-material-symbols-redo"
+            color="neutral"
+            variant="ghost"
+            class="size-11 justify-center"
+            aria-label="다시 실행"
+            :disabled="!canRedo || !!drag"
+            data-testid="memo-block-move-redo"
+            @click="redo"
+          />
+          <UButton
+            color="primary"
+            variant="soft"
+            class="min-h-11 shrink-0 px-3.5 text-sm font-medium"
+            aria-label="블록 이동 완료"
+            data-testid="memo-block-move-done"
+            @click="finish"
+          >
+            완료
+          </UButton>
+        </div>
+      </div>
+    </Teleport>
     <!-- 본문 래퍼 안에서 함께 스크롤한다. overflow: clip은 별도 스크롤 컨테이너를 만들지 않는다. -->
     <Teleport v-if="active && overlayTarget && !sidebarOpen" :to="overlayTarget">
       <div

@@ -170,6 +170,61 @@ export const toolbarItems: (EditorToolbarItem<Handlers> & { 'data-testid'?: stri
   ],
 ]
 
+const MOBILE_BTN = 'size-11 justify-center'
+
+/** 모바일 웹 전용 7버튼 툴바 — 삽입 5종을 [+ 넣기] 하나로 묶어 375px에서도 44px 터치 타깃과 무스크롤을 보장한다 */
+export const mobileToolbarItems: TestableToolbarItem[][] = [
+  [
+    {
+      icon: 'i-material-symbols-add',
+      'aria-label': '블록·요소 넣기',
+      'data-testid': 'memo-mobile-insert-menu',
+      class: MOBILE_BTN,
+      content: { align: 'start' },
+      ui: { item: 'min-h-11' },
+      items: [
+        [
+          { kind: 'imageUpload', label: '이미지', icon: 'i-material-symbols-image-outline' },
+          { kind: 'attachmentUpload', label: '파일 첨부', icon: 'i-material-symbols-attach-file', 'data-testid': 'memo-attachment-insert' },
+          { kind: 'drawing', label: '그림 넣기', icon: 'i-material-symbols-draw-outline', 'data-testid': 'memo-drawing-insert' },
+          { kind: 'tasteChart', label: '향·맛 차트', icon: 'i-material-symbols-grid-on', 'data-testid': 'memo-taste-chart-insert' },
+          { kind: 'table', label: '표', icon: 'i-material-symbols-table-outline' },
+          { kind: 'horizontalRule', label: '구분선', icon: 'i-material-symbols-horizontal-rule' },
+        ],
+        [
+          ...COLUMN_TYPES.map(({ keywords: _, ...item }) => item),
+          { kind: 'columnsUnset', label: '열 해제', icon: 'i-material-symbols-view-agenda-outline', 'data-testid': 'memo-columns-unset' },
+        ],
+      ],
+    },
+    {
+      icon: 'i-material-symbols-format-h1',
+      'aria-label': '제목·본문 스타일',
+      'data-testid': 'memo-mobile-heading-menu',
+      class: MOBILE_BTN,
+      content: { align: 'start' },
+      ui: { item: 'min-h-11' },
+      items: [
+        [
+          { kind: 'paragraph', label: '본문', icon: 'i-material-symbols-format-paragraph' },
+          { kind: 'heading', level: 1, label: '제목 1', icon: 'i-material-symbols-format-h1' },
+          { kind: 'heading', level: 2, label: '제목 2', icon: 'i-material-symbols-format-h2' },
+          { kind: 'heading', level: 3, label: '제목 3', icon: 'i-material-symbols-format-h3' },
+        ],
+      ],
+    },
+  ],
+  [
+    { kind: 'mark', mark: 'bold', icon: 'i-material-symbols-format-bold', 'aria-label': '굵게', class: MOBILE_BTN },
+    { kind: 'mark', mark: 'underline', icon: 'i-material-symbols-format-underlined', 'aria-label': '밑줄', class: MOBILE_BTN },
+    { kind: 'taskList', icon: 'i-material-symbols-checklist', 'aria-label': '체크리스트', class: MOBILE_BTN },
+  ],
+  [
+    { kind: 'undo', icon: 'i-material-symbols-undo', 'aria-label': '실행 취소', class: MOBILE_BTN },
+    { kind: 'redo', icon: 'i-material-symbols-redo', 'aria-label': '다시 실행', class: MOBILE_BTN },
+  ],
+]
+
 /** 글자를 고르면 뜨는 말풍선 툴바 */
 export const bubbleToolbarItems = [
   [

@@ -102,6 +102,10 @@ class EditorState {
     this.heading = 0,
     this.canUndo = false,
     this.canRedo = false,
+    this.inList = false,
+    this.inTaskItem = false,
+    this.canIndent = false,
+    this.canOutdent = false,
   });
 
   final bool bold;
@@ -112,6 +116,10 @@ class EditorState {
   final int heading;
   final bool canUndo;
   final bool canRedo;
+  final bool inList;
+  final bool inTaskItem;
+  final bool canIndent;
+  final bool canOutdent;
 
   /// 모르는 키는 무시하고, 없는 키는 false — 웹이 먼저 배포돼도, 앱이 먼저 깔려도 깨지지 않게
   factory EditorState.fromJson(Map<String, dynamic> j) => EditorState(
@@ -123,6 +131,10 @@ class EditorState {
     heading: (j['heading'] as num?)?.toInt() ?? 0,
     canUndo: j['canUndo'] == true,
     canRedo: j['canRedo'] == true,
+    inList: j['inList'] == true,
+    inTaskItem: j['inTaskItem'] == true,
+    canIndent: j['canIndent'] == true,
+    canOutdent: j['canOutdent'] == true,
   );
 }
 
@@ -350,11 +362,30 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _web.loadRequest(_startPage);
   }
 
-  /// 명령은 웹이 실행한다. 여기서는 이름만 보낸다.
-  void _exec(String command) {
-    _web.runJavaScript(
-      'window.memoEditor && window.memoEditor.exec(${jsonEncode(command)})',
-    );
+  /// 명령은 웹이 실행한다. 여기서는 이름(과 선택적 페이로드)만 보낸다.
+  void _exec(String command, [String? payload]) {
+    if (payload == null) {
+      _web.runJavaScript(
+        'window.memoEditor && window.memoEditor.exec(${jsonEncode(command)})',
+      );
+    } else {
+      _web.runJavaScript(
+        'window.memoEditor && window.memoEditor.exec(${jsonEncode(command)}, ${jsonEncode(payload)})',
+      );
+    }
+  }
+
+  /// 클립보드를 네이티브에서 읽어 붙여넣기 명령으로 넘긴다 — WKWebView 클립보드 권한 팝업을 피한다.
+  Future<void> _paste(String command) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (!mounted || text == null || text.isEmpty) return;
+    _exec(command, text);
+  }
+
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _exec('blur');
   }
 
   @override
@@ -417,11 +448,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   ),
                 ),
                 child: _focused && keyboardUp
-                    ? _Toolbar(
+                    ? EditorToolbar(
                         key: const ValueKey('toolbar'),
                         palette: palette,
                         state: _state,
                         onCommand: _exec,
+                        onPaste: _paste,
+                        onDismissKeyboard: _dismissKeyboard,
                       )
                     : const SizedBox.shrink(key: ValueKey('none')),
               ),
@@ -433,105 +466,245 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 }
 
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({
+class EditorToolbar extends StatefulWidget {
+  const EditorToolbar({
     super.key,
     required this.palette,
     required this.state,
     required this.onCommand,
+    required this.onPaste,
+    required this.onDismissKeyboard,
   });
 
   final Palette palette;
   final EditorState state;
   final void Function(String command) onCommand;
+  final void Function(String pasteCommand) onPaste;
+  final VoidCallback onDismissKeyboard;
+
+  @override
+  State<EditorToolbar> createState() => _EditorToolbarState();
+}
+
+class _EditorToolbarState extends State<EditorToolbar> {
+  bool _pasteExpanded = false;
+
+  void _triggerPaste(String command) {
+    setState(() => _pasteExpanded = false);
+    widget.onPaste(command);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final state = widget.state;
+
     Widget button(
-      String command,
+      String tooltip,
       Widget child, {
+      VoidCallback? onTap,
       bool active = false,
       bool enabled = true,
+      double minWidth = 44,
+      EdgeInsetsGeometry padding = EdgeInsets.zero,
+      Key? key,
     }) =>
         // 🔴 GestureDetector 로 받는다. 포커스를 요청하는 위젯(IconButton 등)을 쓰면 Flutter 포커스가
         //    옮겨가면서 웹뷰가 first responder 를 잃을 수 있다. 이 방식으로 실기기에서 탭 5번에 blur 0건 (스파이크 S1).
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => onCommand(command) : null,
-          child: Container(
-            width: 44,
-            height: 40,
-            alignment: Alignment.center,
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: active ? palette.active : null,
-              borderRadius: BorderRadius.circular(8),
+        Semantics(
+          button: true,
+          enabled: enabled,
+          label: tooltip,
+          child: GestureDetector(
+            key: key,
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? onTap : null,
+            child: Container(
+              constraints: BoxConstraints(minWidth: minWidth, minHeight: 44),
+              height: 44,
+              alignment: Alignment.center,
+              padding: padding,
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              decoration: BoxDecoration(
+                color: active ? palette.active : null,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Opacity(opacity: enabled ? 1 : 0.3, child: child),
             ),
-            child: Opacity(opacity: enabled ? 1 : 0.3, child: child),
           ),
         );
 
-    Text label(String s) => Text(
+    Widget commandButton(
+      String command,
+      String tooltip,
+      Widget child, {
+      bool active = false,
+      bool enabled = true,
+      Key? key,
+    }) => button(
+      tooltip,
+      child,
+      key: key,
+      active: active,
+      enabled: enabled,
+      onTap: () => widget.onCommand(command),
+    );
+
+    Text label(String s, {double size = 15}) => Text(
       s,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      style: TextStyle(fontSize: size, fontWeight: FontWeight.w600),
     );
 
     Widget divider() => Container(
       width: 1,
-      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
       color: palette.line,
     );
 
     return Container(
-      height: 48,
+      height: 53,
       decoration: BoxDecoration(
         color: palette.toolbar,
         border: Border(top: BorderSide(color: palette.line)),
       ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Row(
         children: [
-          // 블록 메뉴 — 웹이 「/」 를 넣어 연다. 키보드를 기호판으로 바꾸지 않아도 된다
-          button('block', const Icon(Icons.add, size: 22)),
-          divider(),
-          button('h1', label('H1'), active: state.heading == 1),
-          button('h2', label('H2'), active: state.heading == 2),
-          button('h3', label('H3'), active: state.heading == 3),
-          divider(),
-          button(
-            'bold',
-            const Icon(Icons.format_bold, size: 22),
-            active: state.bold,
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              children: [
+                // 블록 메뉴 — 웹이 「/」 를 넣어 연다. 키보드를 기호판으로 바꾸지 않아도 된다
+                commandButton(
+                  'block',
+                  '블록 넣기',
+                  const Icon(Icons.add, size: 22),
+                  key: const ValueKey('toolbar-block'),
+                ),
+                // 목록/체크리스트 커서 시 들여쓰기·내어쓰기·완료 전환을 맨 앞에 노출한다
+                if (state.inList) ...[
+                  divider(),
+                  commandButton(
+                    'outdent',
+                    '내어쓰기',
+                    const Icon(Icons.format_indent_decrease, size: 22),
+                    enabled: state.canOutdent,
+                    key: const ValueKey('toolbar-outdent'),
+                  ),
+                  commandButton(
+                    'indent',
+                    '들여쓰기',
+                    const Icon(Icons.format_indent_increase, size: 22),
+                    enabled: state.canIndent,
+                    key: const ValueKey('toolbar-indent'),
+                  ),
+                  if (state.inTaskItem)
+                    commandButton(
+                      'toggleTask',
+                      '완료 전환',
+                      const Icon(Icons.check_box_outlined, size: 22),
+                      key: const ValueKey('toolbar-toggle-task'),
+                    ),
+                ],
+                divider(),
+                commandButton('h1', '제목 1', label('H1'), active: state.heading == 1),
+                commandButton('h2', '제목 2', label('H2'), active: state.heading == 2),
+                commandButton('h3', '제목 3', label('H3'), active: state.heading == 3),
+                divider(),
+                commandButton(
+                  'bold',
+                  '굵게',
+                  const Icon(Icons.format_bold, size: 22),
+                  active: state.bold,
+                ),
+                commandButton(
+                  'italic',
+                  '기울임',
+                  const Icon(Icons.format_italic, size: 22),
+                  active: state.italic,
+                ),
+                commandButton(
+                  'underline',
+                  '밑줄',
+                  const Icon(Icons.format_underlined, size: 22),
+                  active: state.underline,
+                ),
+                commandButton(
+                  'strike',
+                  '취소선',
+                  const Icon(Icons.format_strikethrough, size: 22),
+                  active: state.strike,
+                ),
+                divider(),
+                commandButton(
+                  'link',
+                  '링크',
+                  const Icon(Icons.link, size: 22),
+                  active: state.link,
+                ),
+                commandButton(
+                  'image',
+                  '이미지',
+                  const Icon(Icons.image_outlined, size: 22),
+                ),
+                // 포커스를 뺏는 팝업/시트 대신 툴바 안에서 인라인 확장한다
+                if (_pasteExpanded) ...[
+                  button(
+                    '서식 없이 붙여넣기',
+                    label('텍스트', size: 13),
+                    key: const ValueKey('toolbar-paste-plain'),
+                    active: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    onTap: () => _triggerPaste('pastePlain'),
+                  ),
+                  button(
+                    'Markdown으로 붙여넣기',
+                    label('MD', size: 13),
+                    key: const ValueKey('toolbar-paste-markdown'),
+                    active: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    onTap: () => _triggerPaste('pasteMarkdown'),
+                  ),
+                  button(
+                    '붙여넣기 닫기',
+                    const Icon(Icons.close, size: 18),
+                    key: const ValueKey('toolbar-paste-close'),
+                    onTap: () => setState(() => _pasteExpanded = false),
+                  ),
+                ] else
+                  button(
+                    '붙여넣기 방식',
+                    const Icon(Icons.content_paste_outlined, size: 20),
+                    key: const ValueKey('toolbar-paste-open'),
+                    onTap: () => setState(() => _pasteExpanded = true),
+                  ),
+                divider(),
+                commandButton(
+                  'undo',
+                  '실행 취소',
+                  const Icon(Icons.undo, size: 20),
+                  enabled: state.canUndo,
+                ),
+                commandButton(
+                  'redo',
+                  '다시 실행',
+                  const Icon(Icons.redo, size: 20),
+                  enabled: state.canRedo,
+                ),
+              ],
+            ),
           ),
-          button(
-            'italic',
-            const Icon(Icons.format_italic, size: 22),
-            active: state.italic,
-          ),
-          button(
-            'underline',
-            const Icon(Icons.format_underlined, size: 22),
-            active: state.underline,
-          ),
-          button(
-            'strike',
-            const Icon(Icons.format_strikethrough, size: 22),
-            active: state.strike,
-          ),
-          divider(),
-          button('link', const Icon(Icons.link, size: 22), active: state.link),
-          button('image', const Icon(Icons.image_outlined, size: 22)),
-          divider(),
-          button(
-            'undo',
-            const Icon(Icons.undo, size: 20),
-            enabled: state.canUndo,
-          ),
-          button(
-            'redo',
-            const Icon(Icons.redo, size: 20),
-            enabled: state.canRedo,
+          Container(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: palette.line)),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: button(
+              '키보드 닫기',
+              const Icon(Icons.keyboard_hide_outlined, size: 22),
+              key: const ValueKey('toolbar-dismiss-keyboard'),
+              onTap: widget.onDismissKeyboard,
+            ),
           ),
         ],
       ),

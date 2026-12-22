@@ -30,11 +30,13 @@ import { AttachmentDownload, AttachmentUpload } from './editor/AttachmentUploadE
 import { ImageUpload } from './editor/ImageUploadExtension'
 import { blockHandleOptions, blockHandleUi } from './editor/drag-handle-options'
 import MobileBlockMove from './editor/MobileBlockMove.vue'
+import { applyMemoPaste, type MemoPasteMode } from '~/utils/editor-paste'
 import {
   bubbleToolbarItems,
   editorHandlers,
   dragHandleItems,
   imageToolbarItems,
+  mobileToolbarItems,
   suggestionItems,
   tableToolbarItems,
   toolbarItems,
@@ -84,6 +86,8 @@ const menuSequence = mobileMenu.pending.value?.memoId === openingMemoId ? mobile
 const calendarSync = useCalendarSyncStatus()
 const todo = useTodo()
 const navigation = useMemoNavigation()
+const share = usePublicMemo()
+const header = useAppHeader()
 
 const { data: memo, error } = await useAsyncData(
   /*
@@ -108,8 +112,15 @@ if (!restoredFallback && memo.value?.content && hasEmojiShortcode(memo.value.con
 }
 
 const rootRef = useTemplateRef('rootRef')
+const titleRef = useTemplateRef<HTMLTextAreaElement>('titleRef')
 // 타입을 적는다 — 템플릿이 autosave 를 쓰고 autosave 가 editorRef 를 써서 추론이 순환한다
 const editorRef = useTemplateRef<{ editor?: Editor }>('editorRef')
+const findReplaceRef = useTemplateRef<{ show: () => void; close: () => void }>('findReplaceRef')
+const outlineRef = useTemplateRef<{ show: () => void; close: () => void }>('outlineRef')
+const blockMoveRef = useTemplateRef<{ enter: () => void; finish: () => void }>('blockMoveRef')
+const outlineCount = ref(0)
+const showHeaderTitle = ref(false)
+let titleObserver: IntersectionObserver | null = null
 /** 입력칸의 제목 */
 const title = ref(memo.value?.title ?? '')
 /**
@@ -209,6 +220,29 @@ if (autosave) activeMemo.register({ id: autosave.currentId, folder: () => curren
 /** 할 일 체크 — 사이드바 트리가 원본이다(useTodo). 이 메모가 할 일이 아니면 null */
 const todoDone = computed(() => (autosave ? (todo.find(autosave.currentId())?.done ?? null) : null))
 const todoPriority = computed(() => (autosave ? (todo.find(autosave.currentId())?.priority ?? 'medium') : 'medium'))
+const isPublicMemo = computed(() => (autosave ? share.isPublic(autosave.currentId()) : false))
+
+watch(
+  () => ({
+    state: saveState.value,
+    draftStored: autosave?.draftStored.value ?? true,
+  }),
+  ({ state, draftStored }) => {
+    if (!autosave) {
+      header.setActiveSave(null)
+      return
+    }
+    header.setActiveSave(
+      {
+        status: state.status,
+        message: state.status === 'error' ? state.message : undefined,
+        draftStored,
+      },
+      () => void autosave.save(),
+    )
+  },
+  { immediate: true },
+)
 /**
  * 이 기기에 저장하지 못한 수정이 남아 있으면 (오프라인 보호 — memo-drafts):
  * - 서버가 그 뒤로 바뀌지 않았으면 바로 되살려 저장한다
@@ -280,7 +314,12 @@ onMounted(() => {
   if (top === 0) rootRef.value?.closest('[data-slot="body"]')?.scrollTo({ top })
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('resize', resizeTitle)
   desktopMedia.addEventListener('change', onDesktopMediaChange)
+  void nextTick(() => {
+    resizeTitle()
+    observeTitle()
+  })
   finishEditorOpening(top)
   if (!error.value && memo.value && !memo.value.unreadable) void navigation.recordOpened(memo.value.id)
   if (error.value || !memo.value || !autosave) startup.memoReady(openingMemoId)
@@ -294,9 +333,13 @@ onMounted(() => {
 onBeforeUnmount(() => {
   alive = false
   clearDrawingTarget()
+  titleObserver?.disconnect()
+  titleObserver = null
+  header.setActiveSave(null)
   if (titleTimer) clearTimeout(titleTimer)
   document.removeEventListener('visibilitychange', onVisibility)
   window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('resize', resizeTitle)
   desktopMedia.removeEventListener('change', onDesktopMediaChange)
 })
 
@@ -583,11 +626,66 @@ async function insertDrawing(size: DrawingSize) {
 const TITLE_DELAY_MS = 5000
 let titleTimer: ReturnType<typeof setTimeout> | null = null
 
+function resizeTitle() {
+  const el = titleRef.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight}px`
+}
+
+function observeTitle() {
+  titleObserver?.disconnect()
+  titleObserver = null
+  const el = titleRef.value
+  const panel = rootRef.value?.closest<HTMLElement>('[data-slot="body"]')
+  if (!el || !panel || typeof IntersectionObserver === 'undefined') return
+  titleObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      const rootTop = entry.rootBounds?.top ?? 0
+      showHeaderTitle.value = !entry.isIntersecting && entry.boundingClientRect.bottom <= rootTop + 8
+    },
+    { root: panel, threshold: 0 },
+  )
+  titleObserver.observe(el)
+}
+
+watch(title, () => {
+  void nextTick(resizeTitle)
+})
+
 function onTitleInput() {
+  if (/[\r\n]/.test(title.value)) title.value = title.value.replace(/[\r\n]+/g, ' ')
+  resizeTitle()
   editRevision++
   autosave?.preserveDraft({ title: title.value })
   if (titleTimer) clearTimeout(titleTimer)
   titleTimer = setTimeout(commitTitle, TITLE_DELAY_MS)
+}
+
+async function pasteWithMode(mode: MemoPasteMode) {
+  const editor = editorRef.value?.editor
+  if (!editor || !editor.isEditable || memo.value?.unreadable || sourceOpen.value) return
+  try {
+    let text = ''
+    let html = ''
+    if (mode === 'formatted' && navigator.clipboard.read) {
+      const contents = await navigator.clipboard.read()
+      for (const content of contents) {
+        if (content.types.includes('text/plain')) text = await (await content.getType('text/plain')).text()
+        if (content.types.includes('text/html')) html = await (await content.getType('text/html')).text()
+        if (text || html) break
+      }
+    } else {
+      text = await navigator.clipboard.readText()
+    }
+    if (editor.isDestroyed || !editor.isEditable) return
+    editor.commands.focus()
+    if (!applyMemoPaste(editor, text, html, mode)) toast.add({ title: '붙여넣을 글이 없습니다' })
+  } catch {
+    toast.add({ color: 'warning', title: '클립보드를 읽지 못했습니다', description: '본문에서 붙여넣기를 사용하세요.' })
+  }
 }
 
 /** 입력칸의 제목을 저장에 싣는다. 저장(과 파일 이름 변경)은 자동저장이 이어서 한다 */
@@ -776,6 +874,16 @@ function showTableBubble({ editor, view, state }: MenuContext) {
       @update:model-value="onContentChange"
       @paste="onPaste"
     >
+      <Teleport v-if="!isDesktop" to="#app-header-title" defer>
+        <span
+          class="block truncate text-center text-sm font-semibold transition-opacity duration-150 lg:hidden"
+          :class="showHeaderTitle ? 'opacity-100' : 'pointer-events-none opacity-0'"
+          :aria-hidden="!showHeaderTitle"
+          data-testid="memo-header-title"
+        >
+          {{ title || '제목 없음' }}
+        </span>
+      </Teleport>
       <Teleport v-if="!blockMoveActive && isDesktop" to="#app-header-toolbar" defer>
         <div class="flex w-max items-center gap-1">
           <UEditorToolbar :editor="editor" :items="toolbarItems" />
@@ -785,10 +893,28 @@ function showTableBubble({ editor, view, state }: MenuContext) {
       </Teleport>
       <Teleport to="#app-header-actions" defer>
         <MemoSaveStatus :state="saveState" :draft-stored="autosave.draftStored.value" @retry="autosave.save()" />
-        <MemoFindReplace :editor="editor" :disabled="blockMoveActive || sourceOpen" />
-        <MemoOutline :editor="editor" :disabled="blockMoveActive" />
-        <MemoActions :hide-menu="blockMoveActive" :memo-id="autosave.currentId" :version="autosave.currentVersion" :flush="flushAll" :title="() => savedTitle" :current-content="() => content" :open-source="memo.unreadable ? undefined : openSource" :folder="currentFolder">
+        <MemoFindReplace ref="findReplaceRef" :editor="editor" :is-desktop="isDesktop" :disabled="blockMoveActive || sourceOpen" />
+        <MemoOutline ref="outlineRef" :editor="editor" :is-desktop="isDesktop" :disabled="blockMoveActive" @count="outlineCount = $event" />
+        <MemoActions
+          :hide-menu="blockMoveActive"
+          :is-desktop="isDesktop"
+          :has-outline="outlineCount > 0"
+          :can-block-move="!memo.unreadable && !sourceOpen"
+          :can-paste="!memo.unreadable && !sourceOpen"
+          :memo-id="autosave.currentId"
+          :version="autosave.currentVersion"
+          :flush="flushAll"
+          :title="() => savedTitle"
+          :current-content="() => content"
+          :open-source="memo.unreadable ? undefined : openSource"
+          :open-find="() => findReplaceRef?.show()"
+          :open-outline="() => outlineRef?.show()"
+          :start-block-move="() => blockMoveRef?.enter()"
+          :paste-with-mode="pasteWithMode"
+          :folder="currentFolder"
+        >
           <MobileBlockMove
+            ref="blockMoveRef"
             v-model:active="blockMoveActive"
             :editor="editor"
             :disabled="memo.unreadable"
@@ -797,16 +923,18 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </MemoActions>
       </Teleport>
 
-      <!-- 좁은 화면의 브라우저(껍데기 밖)에서는 위 줄 가운데가 숨는다 — 활성 뷰포트에만 툴바를 1개 마운트한다 -->
-      <Teleport v-if="!blockMoveActive && !isDesktop" to="#app-header-secondary" defer>
-        <div class="overflow-x-auto border-b border-default px-2 py-1 lg:hidden">
-          <div class="flex w-max items-center gap-1">
-            <MemoListToolbar :editor="editor" :disabled="memo.unreadable || sourceOpen" />
-            <UEditorToolbar v-if="!bridge.native" :editor="editor" :items="toolbarItems" />
-            <MemoPasteMenu :editor="editor" :disabled="memo.unreadable || sourceOpen" />
-            <BlockProperties ref="blockProperties" :editor="editor" :disabled="memo.unreadable || sourceOpen" />
-          </div>
+      <!-- 모바일 보조 영역: 일반 모드에서만 표시. 네이티브 앱(bridge.native)에서는 평소 빈 띠 없이 0px, 이미지·코드 선택 시에만 독립 바 노출 -->
+      <Teleport v-if="header.mode.value === 'normal' && !blockMoveActive && !isDesktop" to="#app-header-secondary" defer>
+        <div v-if="!bridge.native" class="border-b border-default bg-default px-2 py-1 lg:hidden" data-testid="memo-mobile-toolbar">
+          <UEditorToolbar
+            :editor="editor"
+            :items="mobileToolbarItems"
+            size="md"
+            :ui="{ base: 'w-full justify-between gap-0.5', group: 'gap-0.5', separator: 'mx-0.5 h-5' }"
+          />
         </div>
+        <MemoListToolbar v-if="!bridge.native" :editor="editor" :disabled="memo.unreadable || sourceOpen" />
+        <BlockProperties ref="blockProperties" :editor="editor" :disabled="memo.unreadable || sourceOpen" mobile-bar />
       </Teleport>
 
       <Teleport to="#app-header-secondary" defer>
@@ -911,28 +1039,32 @@ function showTableBubble({ editor, view, state }: MenuContext) {
             { label: '보관된 수정으로 덮어쓰기', color: 'warning', onClick: keepStaleDraft },
           ]"
         />
-        <div class="flex items-center gap-3">
+        <div class="flex items-start gap-3">
           <UCheckbox
             v-if="todoDone !== null && autosave"
             :model-value="todoDone"
             :disabled="todo.pending.value.includes(autosave.currentId())"
             :aria-label="todoDone ? '안 끝난 것으로 되돌리기' : '끝냄'"
             size="xl"
+            class="mt-1.5"
             data-testid="memo-todo-check"
             @update:model-value="todo.setDone(autosave.currentId(), !todoDone)"
           />
-          <input
+          <textarea
+            ref="titleRef"
             v-model="title"
+            rows="1"
             placeholder="제목"
-            class="min-w-0 flex-1 bg-transparent text-3xl font-bold outline-none placeholder:text-dimmed"
+            class="min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-3xl leading-tight font-bold break-keep outline-none placeholder:text-dimmed"
             :class="todoDone && 'text-muted line-through'"
             :readonly="memo.unreadable || blockMoveActive"
             enterkeyhint="next"
+            aria-label="메모 제목"
             data-testid="memo-title-input"
             @input="onTitleInput"
             @blur="commitTitle"
             @keydown="onTitleKeydown"
-          >
+          />
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <MemoDatePicker :date="date" :date-end="dateEnd" :disabled="memo.unreadable" @change="onDateChange" />
@@ -945,6 +1077,18 @@ function showTableBubble({ editor, view, state }: MenuContext) {
             @pick="todo.setPriority(autosave.currentId(), $event)"
           />
           <MemoCalendarSyncBadge :memo-id="autosave.currentId()" :has-date="isScheduled({ date, done: todoDone })" />
+          <UTooltip v-if="isPublicMemo" text="공개 링크 복사">
+            <button
+              type="button"
+              class="inline-flex min-h-9 items-center gap-1 rounded-full bg-elevated px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-accented/70 hover:text-default sm:min-h-7"
+              aria-label="외부 공개 중 — 공개 링크 복사"
+              data-testid="memo-public-badge"
+              @click="share.copyLink(autosave.currentId())"
+            >
+              <UIcon name="i-material-symbols-public" class="size-3.5 shrink-0 text-primary" />
+              <span>공개 중</span>
+            </button>
+          </UTooltip>
           <span class="text-xs text-dimmed">{{ currentFolder || '최상위' }}</span>
         </div>
         <!-- 태그 — 공백·쉼표·Enter 로 끊는다. 한글 조합 중의 입력은 TagsInput 이 기다려 준다 -->

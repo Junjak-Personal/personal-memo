@@ -6,7 +6,7 @@ import type { SelectionBookmark } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/vue-3'
 import { imageHeightForWidth, memoImageDimension } from '~/utils/editor-image'
 
-const props = defineProps<{ editor: Editor; disabled?: boolean }>()
+const props = defineProps<{ editor: Editor; disabled?: boolean; mobileBar?: boolean }>()
 const id = useId()
 const open = ref(false)
 const target = shallowRef<{ kind: 'image' | 'code'; pos: number; node: ProseMirrorNode } | null>(null)
@@ -152,13 +152,81 @@ defineExpose({ show })
 </script>
 
 <template>
-  <UPopover v-if="target || open" :open="open" :content="{ align: 'end' }" @update:open="onOpen">
+  <!-- 모바일: 이미지·코드 선택 시 독립 컨텍스트 미니 바 + UDrawer 시트 -->
+  <template v-if="mobileBar">
+    <div
+      v-if="target"
+      class="flex w-full items-center justify-between gap-2 border-b border-default bg-default px-3 py-1.5 lg:hidden"
+      data-testid="memo-block-properties-bar"
+    >
+      <span class="truncate text-xs font-medium text-muted">{{ title }}</span>
+      <UButton
+        icon="i-material-symbols-tune"
+        :label="title"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        class="min-h-11 shrink-0 justify-center px-3"
+        :disabled="disabled || !editor.isEditable"
+        data-testid="memo-block-properties-open"
+        @click="show"
+      />
+    </div>
+    <UDrawer
+      :open="open"
+      :title="title"
+      :description="captured?.kind === 'image' ? '이미지의 대체 텍스트, 제목, 가로 크기를 설정합니다.' : '코드 블록의 언어를 설정하거나 복사합니다.'"
+      :ui="{ body: 'pb-[calc(1rem+env(safe-area-inset-bottom))]' }"
+      @update:open="onOpen"
+    >
+      <template #body>
+        <form class="space-y-4" :aria-labelledby="`${id}-title`" @submit.prevent="apply" @compositionstart="composing = true" @compositionend="composing = false">
+          <template v-if="captured?.kind === 'image'">
+            <div class="space-y-1">
+              <label :for="`${id}-alt`" class="block text-sm font-medium">대체 텍스트</label>
+              <UInput :id="`${id}-alt`" v-model="altInput" name="image-alt" class="w-full" :ui="{ base: 'min-h-11' }" data-testid="memo-image-alt-input" @input="error = ''" />
+            </div>
+            <div class="space-y-1">
+              <label :for="`${id}-caption`" class="block text-sm font-medium">이미지 제목</label>
+              <UInput :id="`${id}-caption`" v-model="titleInput" name="image-title" class="w-full" :ui="{ base: 'min-h-11' }" data-testid="memo-image-title-input" @input="error = ''" />
+              <p class="text-xs text-muted">이미지에 마우스를 올리면 표시되는 설명입니다.</p>
+            </div>
+            <div class="space-y-1">
+              <label :for="`${id}-width`" class="block text-sm font-medium">가로 크기 (px)</label>
+              <UInput :id="`${id}-width`" v-model="widthInput" name="image-width" inputmode="numeric" autocomplete="off" :aria-describedby="`${id}-width-help ${id}-error`" :aria-invalid="!!error" class="w-full" :ui="{ base: 'min-h-11' }" data-testid="memo-image-width-input" @input="error = ''; sizeReset = false" />
+              <p :id="`${id}-width-help`" class="text-xs text-muted">1~10000px. 비우면 원래 크기로 표시합니다. 세로 비율은 유지됩니다.</p>
+              <UButton type="button" color="neutral" variant="outline" size="sm" class="min-h-11" data-testid="memo-image-size-reset" @click="widthInput = ''; sizeReset = true; error = ''">원래 크기</UButton>
+            </div>
+          </template>
+          <template v-else-if="captured?.kind === 'code'">
+            <div class="space-y-1">
+              <label :for="`${id}-language`" class="block text-sm font-medium">코드 언어</label>
+              <select :id="`${id}-language`" v-model="languageInput" name="code-language" class="min-h-11 w-full rounded-md border border-default bg-default px-3 text-base text-default focus-visible:outline-2 focus-visible:outline-primary" data-testid="memo-code-language-select" @change="error = ''">
+                <option v-if="customLanguage" :value="customLanguage">{{ customLanguage }}</option>
+                <option v-for="language in languages" :key="language.value" :value="language.value">{{ language.label }}</option>
+              </select>
+            </div>
+            <UButton type="button" color="neutral" variant="outline" icon="i-material-symbols-content-copy-outline" class="min-h-11 w-full justify-center" :loading="copyState === 'copying'" data-testid="memo-code-copy" @click="copyCode">{{ copyState === 'copied' ? '복사됨' : '코드 복사' }}</UButton>
+            <p v-if="copyState === 'copied'" role="status" class="text-xs text-muted">코드를 클립보드에 복사했습니다.</p>
+          </template>
+          <p v-if="error" :id="`${id}-error`" role="alert" class="text-sm text-error" data-testid="memo-block-properties-error">{{ error }}</p>
+          <div class="flex justify-end gap-2 border-t border-default pt-3">
+            <UButton type="button" color="neutral" variant="outline" class="min-h-11 flex-1 justify-center" data-testid="memo-block-properties-cancel" @click="open = false">취소</UButton>
+            <UButton type="submit" class="min-h-11 flex-1 justify-center" :disabled="!captured || disabled" data-testid="memo-block-properties-apply">적용</UButton>
+          </div>
+        </form>
+      </template>
+    </UDrawer>
+  </template>
+
+  <!-- 데스크톱: 기존 툴바 팝오버 -->
+  <UPopover v-else-if="target || open" :open="open" :content="{ align: 'end' }" @update:open="onOpen">
     <UTooltip :text="title">
       <UButton
         icon="i-material-symbols-tune"
         color="neutral"
         variant="ghost"
-        class="size-11 shrink-0 justify-center lg:size-8"
+        class="size-8 shrink-0 justify-center"
         :aria-label="title"
         :disabled="disabled || !editor.isEditable"
         data-testid="memo-block-properties-open"

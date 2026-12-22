@@ -18,7 +18,7 @@ defineEmits<{ toggle: [] }>()
         color="neutral"
         variant="ghost"
         size="xs"
-        class="size-9 justify-center lg:size-6"
+        class="size-11 justify-center lg:size-6"
         :aria-label="expanded ? '폴더 접기' : '폴더 펼치기'"
         :aria-expanded="expanded"
         :data-testid="toggleTestId"

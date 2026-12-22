@@ -86,20 +86,6 @@ async function reload() {
 <template>
   <div class="flex w-full min-w-0 flex-col p-4 sm:p-6" data-testid="tags-page">
     <Teleport to="#app-header-title" defer>태그</Teleport>
-    <Teleport to="#app-header-actions" defer>
-      <UTooltip text="목록 새로고침">
-        <UButton
-          icon="i-material-symbols-refresh"
-          color="neutral"
-          variant="ghost"
-          class="size-11 justify-center"
-          :loading="refreshing"
-          aria-label="목록 새로고침"
-          data-testid="tags-list-refresh"
-          @click="reload"
-        />
-      </UTooltip>
-    </Teleport>
 
     <div class="mx-auto w-full max-w-5xl" :aria-busy="loading">
       <div v-if="loading" class="flex flex-col gap-4" role="status" data-testid="tags-list-loading">

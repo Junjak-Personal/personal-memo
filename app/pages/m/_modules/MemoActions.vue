@@ -1,29 +1,38 @@
 <script setup lang="ts">
 /**
- * 메모 메뉴 — 할 일로 두기/해제, 외부 공개, 폴더 이동, 휴지통으로.
- * 외부 공개 중이면 메뉴 옆에 「공개 중」 버튼을 늘 보여 준다 — 누르면 링크를 복사한다 (usePublicMemo).
- * 할 일로 두면 frontmatter 에 `done: false` 가 붙고 「할 일」 폴더로 옮겨진다. 해제하면 키를 지우고 최상위로 옮긴다 (useTodo).
- * 중요도는 메뉴가 아니라 날짜 옆 버튼에서 고른다 (MemoDocument, 2026-10-23).
- * 폴더 이동은 대기열에 넣는다 — 사이드바엔 바로 보이고 파일은 3초 뒤 옮겨진다 (useStructureQueue).
- * 휴지통은 바로 한다 — 고친 게 남아 있으면 먼저 저장한다.
- * 삭제는 휴지통으로 옮기는 것이라 확인창 대신 「되돌리기」 알림을 준다.
+ * 메모 메뉴 — 데스크톱은 ⋯ 드롭다운, 모바일은 ⋯ 하단 시트(UDrawer).
+ * 외부 공개 중 배지는 헤더에서 제거하고 MemoDocument 메타 줄로 통일했다.
  */
 import type { DropdownMenuItem } from '@nuxt/ui'
+import type { MemoPasteMode } from '~/utils/editor-paste'
 
 const FolderPickDialog = defineAsyncComponent(() => import('~/components/FolderPickDialog.vue'))
 const MemoHistoryDialog = defineAsyncComponent(() => import('./MemoHistoryDialog.vue'))
 const MemoSaveTemplateDialog = defineAsyncComponent(() => import('./MemoSaveTemplateDialog.vue'))
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   memoId: () => string
   version: () => string
   flush: () => Promise<boolean>
   title: () => string
   folder: string
   hideMenu?: boolean
+  isDesktop?: boolean
+  hasOutline?: boolean
+  canBlockMove?: boolean
+  canPaste?: boolean
   currentContent?: () => string
   openSource?: () => Promise<void>
-}>()
+  openFind?: () => void
+  openOutline?: () => void
+  startBlockMove?: () => void
+  pasteWithMode?: (mode: MemoPasteMode) => Promise<void>
+}>(), {
+  isDesktop: true,
+  hasOutline: false,
+  canBlockMove: false,
+  canPaste: false,
+})
 
 const toast = useToast()
 const { moveToTrash, notifyMoved } = useMemoTrashActions()
@@ -32,9 +41,12 @@ const queue = useStructureQueue()
 const todo = useTodo()
 const share = usePublicMemo()
 const navigation = useMemoNavigation()
+const sync = useMemoSync()
+const header = useAppHeader()
 const historyDialog = useTemplateRef<{ show: () => Promise<void> }>('historyDialog')
 const saveTemplateDialog = useTemplateRef<{ show: () => void }>('saveTemplateDialog')
 
+const drawerOpen = ref(false)
 const moveOpen = ref(false)
 const historyOpen = ref(false)
 const saveTemplateOpen = ref(false)
@@ -43,11 +55,24 @@ const removing = ref(false)
 /** 트리에 아직 없으면(방금 만든 메모) null — 일반 메모로 본다 */
 const done = computed(() => todo.find(props.memoId())?.done ?? null)
 const isPublic = computed(() => share.isPublic(props.memoId()))
+const isInheritedPublic = computed(() => share.isInherited(props.memoId()))
+const isFavorite = computed(() => navigation.isFavorite(props.memoId()))
+
+const syncStatusText = computed(() => {
+  const save = header.activeSave.value
+  if (save?.status === 'error') return '저장 실패'
+  if (save?.status === 'conflict') return '충돌'
+  if (save?.status === 'format') return '저장 보류'
+  if (!sync.online.value || save?.status === 'offline') return '오프라인'
+  if (sync.pendingDrafts.value > 0) return `보관 ${sync.pendingDrafts.value}개`
+  if (save?.status === 'saving' || sync.state.value.status === 'refreshing') return '동기화 중'
+  return '온라인 · 저장됨'
+})
 
 const copyLabel = '메모 링크 복사'
 const items = computed<DropdownMenuItem[][]>(() => [
   [
-    { label: navigation.isFavorite(props.memoId()) ? '즐겨찾기 해제' : '즐겨찾기에 추가', icon: navigation.isFavorite(props.memoId()) ? 'i-material-symbols-star' : 'i-material-symbols-star-outline', disabled: navigation.pending.value, onSelect: toggleFavorite },
+    { label: isFavorite.value ? '즐겨찾기 해제' : '즐겨찾기에 추가', icon: isFavorite.value ? 'i-material-symbols-star' : 'i-material-symbols-star-outline', disabled: navigation.pending.value, onSelect: toggleFavorite },
     { label: copyLabel, icon: 'i-material-symbols-link', slot: 'copy-link', onSelect: () => void share.copyMemoAddress(props.memoId()) },
     { label: '수정 이력', icon: 'i-material-symbols-history', onSelect: openHistory },
     ...(props.openSource ? [{ label: 'Markdown 원문 편집', icon: 'i-material-symbols-code', onSelect: () => void props.openSource?.() }] : []),
@@ -59,12 +84,17 @@ const items = computed<DropdownMenuItem[][]>(() => [
   isPublic.value
     ? [
         { label: '공개 링크 복사', icon: 'i-material-symbols-link', onSelect: () => void share.copyLink(props.memoId()) },
-        { label: share.isInherited(props.memoId()) ? '폴더에서 공개 중' : '외부 공개 끄기', icon: 'i-material-symbols-public-off', disabled: share.isInherited(props.memoId()), onSelect: () => void share.setPublic(props.memoId(), false) },
+        { label: isInheritedPublic.value ? '폴더에서 공개 중' : '외부 공개 끄기', icon: 'i-material-symbols-public-off', disabled: isInheritedPublic.value, onSelect: () => void share.setPublic(props.memoId(), false) },
       ]
     : [{ label: '외부 공개', icon: 'i-material-symbols-public', onSelect: () => void share.setPublic(props.memoId(), true) }],
   [{ label: '폴더 이동', icon: 'i-material-symbols-drive-file-move-outline', onSelect: () => (moveOpen.value = true) }],
   [{ label: '휴지통으로', icon: 'i-material-symbols-delete-outline', color: 'error', onSelect: remove }],
 ])
+
+function runFromDrawer(action: () => void | Promise<void>) {
+  drawerOpen.value = false
+  void nextTick(() => void action())
+}
 
 function openHistory() {
   if (historyDialog.value) void historyDialog.value.show()
@@ -106,34 +136,239 @@ async function remove() {
     removing.value = false
   }
 }
-
 </script>
 
 <template>
-  <UTooltip v-if="isPublic && !hideMenu" text="공개 링크 복사">
-    <UButton
-      icon="i-material-symbols-public"
-      color="primary"
-      variant="outline"
-      class="size-11 shrink-0 justify-center lg:h-8 lg:w-auto"
-      aria-label="외부 공개 중 — 공개 링크 복사"
-      data-testid="memo-public-badge"
-      @click="share.copyLink(props.memoId())"
-    >
-      <span class="hidden lg:inline">공개 중</span>
-    </UButton>
-  </UTooltip>
-
   <slot />
 
-  <UDropdownMenu v-if="!hideMenu" :items="items" :content="{ align: 'end' }">
+  <!-- 데스크톱: 드롭다운 메뉴 -->
+  <UDropdownMenu v-if="!hideMenu && isDesktop" :items="items" :content="{ align: 'end' }">
     <template #copy-link-label>
       <span data-testid="memo-actions-copy-link">{{ copyLabel }}</span>
     </template>
     <UTooltip text="메모 메뉴">
-      <UButton icon="i-material-symbols-more-horiz" color="neutral" variant="ghost" class="size-11 shrink-0 justify-center lg:size-8" aria-label="메모 메뉴" data-testid="memo-actions-button" />
+      <UButton icon="i-material-symbols-more-horiz" color="neutral" variant="ghost" class="size-8 shrink-0 justify-center" aria-label="메모 메뉴" data-testid="memo-actions-button" />
     </UTooltip>
   </UDropdownMenu>
+
+  <!-- 모바일: ⋯ 버튼 + 하단 시트(UDrawer) -->
+  <template v-else-if="!hideMenu">
+    <UButton
+      icon="i-material-symbols-more-horiz"
+      color="neutral"
+      variant="ghost"
+      class="size-11 shrink-0 justify-center"
+      aria-label="메모 메뉴"
+      data-testid="memo-actions-button"
+      @click="drawerOpen = true"
+    />
+
+    <UDrawer
+      v-model:open="drawerOpen"
+      title="메모 메뉴"
+      description="문서 도구와 메모 설정을 선택합니다."
+      :ui="{ body: 'pb-[calc(1rem+env(safe-area-inset-bottom))]' }"
+    >
+      <template #body>
+        <div class="space-y-4" data-testid="memo-actions-drawer">
+          <!-- 상단 1줄 빠른 도구 4칸 -->
+          <div class="grid grid-cols-4 gap-2">
+            <button
+              type="button"
+              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
+              data-testid="memo-sheet-find"
+              @click="runFromDrawer(() => props.openFind?.())"
+            >
+              <UIcon name="i-material-symbols-find-replace" class="size-5 shrink-0" />
+              <span>찾기</span>
+            </button>
+            <button
+              type="button"
+              :disabled="!canBlockMove"
+              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
+              data-testid="memo-sheet-block-move"
+              @click="runFromDrawer(() => props.startBlockMove?.())"
+            >
+              <UIcon name="i-material-symbols-drag-indicator" class="size-5 shrink-0" />
+              <span>블록 이동</span>
+            </button>
+            <button
+              type="button"
+              :disabled="!hasOutline"
+              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
+              data-testid="memo-sheet-outline"
+              @click="runFromDrawer(() => props.openOutline?.())"
+            >
+              <UIcon name="i-material-symbols-format-list-bulleted" class="size-5 shrink-0" />
+              <span>목차</span>
+            </button>
+            <button
+              type="button"
+              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented"
+              data-testid="memo-actions-copy-link"
+              @click="runFromDrawer(() => share.copyMemoAddress(props.memoId()))"
+            >
+              <UIcon name="i-material-symbols-link" class="size-5 shrink-0" />
+              <span>링크 복사</span>
+            </button>
+          </div>
+
+          <!-- 하단 44px 터치 목록 -->
+          <div class="flex flex-col divide-y divide-default rounded-xl border border-default">
+            <div class="flex flex-col p-1">
+              <UButton
+                :icon="isFavorite ? 'i-material-symbols-star' : 'i-material-symbols-star-outline'"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                :disabled="navigation.pending.value"
+                data-testid="memo-sheet-favorite"
+                @click="runFromDrawer(toggleFavorite)"
+              >
+                {{ isFavorite ? '즐겨찾기 해제' : '즐겨찾기에 추가' }}
+              </UButton>
+              <UButton
+                :icon="done === null ? 'i-material-symbols-add-task' : 'i-material-symbols-remove-done'"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-sheet-todo"
+                @click="runFromDrawer(() => { void todo.setDone(props.memoId(), done === null ? false : null) })"
+              >
+                {{ done === null ? '할 일로 두기' : '할 일 해제' }}
+              </UButton>
+              <template v-if="isPublic">
+                <UButton
+                  icon="i-material-symbols-link"
+                  color="neutral"
+                  variant="ghost"
+                  class="min-h-11 w-full justify-start gap-3 px-3"
+                  data-testid="memo-sheet-public-copy"
+                  @click="runFromDrawer(() => share.copyLink(props.memoId()))"
+                >
+                  공개 링크 복사
+                </UButton>
+                <UButton
+                  icon="i-material-symbols-public-off"
+                  color="neutral"
+                  variant="ghost"
+                  class="min-h-11 w-full justify-start gap-3 px-3"
+                  :disabled="isInheritedPublic"
+                  data-testid="memo-sheet-public-toggle"
+                  @click="runFromDrawer(() => share.setPublic(props.memoId(), false))"
+                >
+                  {{ isInheritedPublic ? '폴더에서 공개 중' : '외부 공개 끄기' }}
+                </UButton>
+              </template>
+              <UButton
+                v-else
+                icon="i-material-symbols-public"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-sheet-public-toggle"
+                @click="runFromDrawer(() => share.setPublic(props.memoId(), true))"
+              >
+                외부 공개
+              </UButton>
+              <UButton
+                icon="i-material-symbols-drive-file-move-outline"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-sheet-move"
+                @click="runFromDrawer(() => { moveOpen = true })"
+              >
+                폴더 이동
+              </UButton>
+            </div>
+
+            <div v-if="canPaste && pasteWithMode" class="flex flex-col p-1">
+              <UButton
+                icon="i-material-symbols-content-paste-go"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-paste-plain"
+                @click="runFromDrawer(() => pasteWithMode?.('plain'))"
+              >
+                서식 없이 붙여넣기
+              </UButton>
+              <UButton
+                icon="i-material-symbols-markdown-outline"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-paste-markdown"
+                @click="runFromDrawer(() => pasteWithMode?.('markdown'))"
+              >
+                Markdown으로 붙여넣기
+              </UButton>
+            </div>
+
+            <div class="flex flex-col p-1">
+              <UButton
+                icon="i-material-symbols-history"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-sheet-history"
+                @click="runFromDrawer(openHistory)"
+              >
+                수정 이력
+              </UButton>
+              <UButton
+                v-if="openSource"
+                icon="i-material-symbols-code"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-sheet-source"
+                @click="runFromDrawer(() => openSource?.())"
+              >
+                Markdown 원문 편집
+              </UButton>
+              <UButton
+                icon="i-material-symbols-note-stack-add-outline"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                data-testid="memo-sheet-template"
+                @click="runFromDrawer(openSaveTemplate)"
+              >
+                템플릿으로 저장
+              </UButton>
+              <UButton
+                icon="i-material-symbols-sync"
+                color="neutral"
+                variant="ghost"
+                class="min-h-11 w-full justify-between gap-3 px-3"
+                data-testid="memo-sheet-sync"
+                @click="runFromDrawer(() => header.openSyncSheet())"
+              >
+                <span>동기화·새로고침</span>
+                <span class="ms-auto text-xs text-muted">{{ syncStatusText }}</span>
+              </UButton>
+            </div>
+
+            <div class="flex flex-col p-1">
+              <UButton
+                icon="i-material-symbols-delete-outline"
+                color="error"
+                variant="ghost"
+                class="min-h-11 w-full justify-start gap-3 px-3"
+                :loading="removing"
+                data-testid="memo-sheet-trash"
+                @click="runFromDrawer(remove)"
+              >
+                휴지통으로
+              </UButton>
+            </div>
+          </div>
+        </div>
+      </template>
+    </UDrawer>
+  </template>
 
   <FolderPickDialog v-if="moveOpen" v-model:open="moveOpen" title="폴더 이동" :current="folder" @pick="move" />
   <MemoHistoryDialog v-if="historyOpen" ref="historyDialog" auto-open :memo-id="props.memoId" :version="props.version" :flush="props.flush" :current-content="props.currentContent" :current-title="props.title" @closed="historyOpen = false" />

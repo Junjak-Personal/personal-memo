@@ -4,7 +4,8 @@ import { TextSelection } from '@tiptap/pm/state'
 import { memoOutlineKey, memoOutlineTransaction } from '~/utils/memo-outline'
 import type { MemoOutlineEntry } from '~/utils/memo-outline'
 
-const props = defineProps<{ editor: Editor; disabled?: boolean }>()
+const props = withDefaults(defineProps<{ editor: Editor; disabled?: boolean; isDesktop?: boolean }>(), { isDesktop: true })
+const emit = defineEmits<{ count: [value: number] }>()
 const open = ref(false)
 const entries = shallowRef<MemoOutlineEntry[]>([])
 const collapsed = shallowRef<ReadonlySet<number>>(new Set())
@@ -13,6 +14,16 @@ function sync() {
   const state = memoOutlineKey.getState(props.editor.state)
   entries.value = state?.entries ?? []
   collapsed.value = state?.collapsed ?? new Set()
+  emit('count', entries.value.length)
+}
+
+function show() {
+  if (props.disabled || !entries.value.length) return
+  open.value = true
+}
+
+function close() {
+  open.value = false
 }
 
 function toggle(entry: MemoOutlineEntry) {
@@ -53,16 +64,18 @@ watch(() => props.disabled, (disabled) => {
 
 onMounted(() => { sync(); props.editor.on('transaction', sync); window.addEventListener('keydown', onFind, { capture: true }) })
 onBeforeUnmount(() => { props.editor.off('transaction', sync); window.removeEventListener('keydown', onFind, { capture: true }) })
+defineExpose({ show, close })
 </script>
 
 <template>
-  <UPopover v-model:open="open" :content="{ align: 'end' }">
+  <!-- 데스크톱: 헤더 팝오버 -->
+  <UPopover v-if="isDesktop" v-model:open="open" :content="{ align: 'end' }">
     <UTooltip text="목차·접기">
       <UButton
         icon="i-material-symbols-format-list-bulleted"
         color="neutral"
         variant="ghost"
-        class="size-11 shrink-0 justify-center lg:size-8"
+        class="size-8 shrink-0 justify-center"
         aria-label="목차·접기"
         :disabled="disabled || !entries.length"
         data-testid="memo-outline-button"
@@ -80,7 +93,7 @@ onBeforeUnmount(() => { props.editor.off('transaction', sync); window.removeEven
               :icon="collapsed.has(entry.pos) ? 'i-material-symbols-chevron-right' : 'i-material-symbols-expand-more'"
               color="neutral"
               variant="ghost"
-              class="size-11 shrink-0 justify-center sm:size-8"
+              class="size-8 shrink-0 justify-center"
               :disabled="disabled || entry.from === entry.to"
               :aria-label="`${entry.title} ${collapsed.has(entry.pos) ? '펼치기' : '접기'}`"
               :aria-expanded="!collapsed.has(entry.pos)"
@@ -90,7 +103,7 @@ onBeforeUnmount(() => { props.editor.off('transaction', sync); window.removeEven
             <UButton
               color="neutral"
               variant="ghost"
-              class="min-h-11 min-w-0 flex-1 justify-start sm:min-h-8"
+              class="min-h-8 min-w-0 flex-1 justify-start"
               :aria-label="`${entry.title} 위치로 이동`"
               data-testid="memo-outline-jump"
               @click="jump(entry)"
@@ -102,4 +115,47 @@ onBeforeUnmount(() => { props.editor.off('transaction', sync); window.removeEven
       </div>
     </template>
   </UPopover>
+
+  <!-- 모바일: ⋯ 시트에서 열리는 하단 시트 -->
+  <UDrawer
+    v-else
+    v-model:open="open"
+    title="목차·접기"
+    description="문서의 제목으로 이동하거나 섹션을 접고 펼칩니다."
+    :ui="{ body: 'pb-[calc(1rem+env(safe-area-inset-bottom))]' }"
+  >
+    <template #body>
+      <div class="space-y-3" data-testid="memo-outline">
+        <div class="flex items-center justify-between gap-2 border-b border-default pb-2">
+          <span class="text-xs text-muted">제목 {{ entries.length }}개</span>
+          <UButton color="neutral" variant="outline" size="sm" class="min-h-11 px-3" :disabled="!collapsed.size" @click="expandAll">모두 펼치기</UButton>
+        </div>
+        <nav aria-label="문서 목차" class="max-h-[55dvh] space-y-0.5 overflow-y-auto">
+          <div v-for="entry in entries" :key="entry.pos" class="flex items-center gap-1" :style="{ paddingInlineStart: `${Math.min(entry.level - 1, 5) * 12}px` }">
+            <UButton
+              :icon="collapsed.has(entry.pos) ? 'i-material-symbols-chevron-right' : 'i-material-symbols-expand-more'"
+              color="neutral"
+              variant="ghost"
+              class="size-11 shrink-0 justify-center"
+              :disabled="disabled || entry.from === entry.to"
+              :aria-label="`${entry.title} ${collapsed.has(entry.pos) ? '펼치기' : '접기'}`"
+              :aria-expanded="!collapsed.has(entry.pos)"
+              data-testid="memo-outline-fold"
+              @click="toggle(entry)"
+            />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              class="min-h-11 min-w-0 flex-1 justify-start"
+              :aria-label="`${entry.title} 위치로 이동`"
+              data-testid="memo-outline-jump"
+              @click="jump(entry)"
+            >
+              <span class="truncate">{{ entry.title }}</span>
+            </UButton>
+          </div>
+        </nav>
+      </div>
+    </template>
+  </UDrawer>
 </template>

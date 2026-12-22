@@ -112,7 +112,7 @@ function ancestorKeys(nodes: TreeItem[], path: string): string[] {
       data-testid="ext-navigation"
     >
       <template #toggle="{ toggle }">
-        <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" class="size-10 shrink-0 justify-center" aria-label="공개 목록 닫기" data-testid="ext-navigation-close" @click="toggle" />
+        <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" class="size-11 shrink-0 justify-center" aria-label="공개 목록 닫기" data-testid="ext-navigation-close" @click="toggle" />
       </template>
       <template #header>
         <div class="flex w-full items-center gap-1.5" data-testid="ext-brand">

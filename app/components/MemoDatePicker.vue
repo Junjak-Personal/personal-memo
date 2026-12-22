@@ -66,6 +66,7 @@ function clear() {
       color="neutral"
       variant="outline"
       :size="size"
+      :class="size === 'md' ? 'min-h-11 sm:min-h-0' : 'min-h-9 sm:min-h-0'"
       :disabled="disabled"
       :data-testid="`${testId}-button`"
     >

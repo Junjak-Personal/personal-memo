@@ -2,12 +2,12 @@
 #
 # 폰에 «개발용» 껍데기를 설치한다 — 맥의 dev 서버를 바라본다. (pic-blog app-ios/tool/dev-install.sh 복제)
 #
-# 운영용(win.jundevlog.memo)과 번들 id 가 달라 두 앱이 나란히 산다: 「memo」 / 「memo dev」.
+# 운영용(win.jundevlog.memo)과 번들 id 가 달라 두 앱이 나란히 산다: 「Memo」 / 「Memo dev」.
 #
 #   사용:  pnpm dev --host 0.0.0.0   (맥에서 먼저 띄운다)
 #          app-ios/tool/dev-install.sh
 #          PAGE=/spike/mobile app-ios/tool/dev-install.sh   (특정 화면으로 시작)
-#          app-ios/tool/prod-install.sh                    (운영용 「memo」)
+#          app-ios/tool/prod-install.sh                    (운영용 「Memo」)
 #
 # 🔴 맥은 «이름.local» 이 아니라 와이파이 IP 로 부른다.
 #    이 집 공유기/통신사 DNS 가 없는 이름에 218.38.137.27 을 답한다 (2026-10-07 실측, dns-sd 로 확인).
@@ -25,7 +25,7 @@ case "${1:-}" in
     ORIGIN="https://memo.jun-devlog.win"
     SITE="$ORIGIN"
     BUNDLE_ID="win.jundevlog.memo"
-    APP_NAME="memo"
+    APP_NAME="Memo"
     DERIVED_DATA="build/prod-dd"
     ;;
   "")
@@ -34,7 +34,7 @@ case "${1:-}" in
     ORIGIN="http://${HOST}:${PORT}"
     SITE="${SITE:-${ORIGIN}${PAGE:-}}"
     BUNDLE_ID="${BUNDLE_ID:-win.jundevlog.memo.dev}"
-    APP_NAME="${APP_NAME:-memo dev}"
+    APP_NAME="${APP_NAME:-Memo dev}"
     DERIVED_DATA="build/dev-dd"
     ;;
   *)
@@ -109,14 +109,19 @@ WIDGET="$APP/PlugIns/MemoTodoWidget.appex"
 # 심어진 값이 의도대로인지 확인하고 넘어간다 — 잘못된 대상을 조용히 설치하지 않는다
 ACTUAL_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
 ACTUAL_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist")"
+ACTUAL_BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Info.plist")"
 SHARE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SHARE/Info.plist")"
+SHARE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$SHARE/Info.plist")"
 WIDGET_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WIDGET/Info.plist")"
-if [ "$ACTUAL_ID" != "$BUNDLE_ID" ] || [ "$ACTUAL_NAME" != "$APP_NAME" ] \
-  || [ "$SHARE_ID" != "$BUNDLE_ID.share" ] || [ "$WIDGET_ID" != "$BUNDLE_ID.todo-widget" ]; then
-  echo "✗ 앱·확장의 번들 설정이 설치 대상과 다릅니다: $ACTUAL_ID / $ACTUAL_NAME / $SHARE_ID / $WIDGET_ID" >&2
+WIDGET_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$WIDGET/Info.plist")"
+EXPECTED_WIDGET_NAME="${APP_NAME} 할 일"
+if [ "$ACTUAL_ID" != "$BUNDLE_ID" ] || [ "$ACTUAL_NAME" != "$APP_NAME" ] || [ "$ACTUAL_BUNDLE_NAME" != "$APP_NAME" ] \
+  || [ "$SHARE_ID" != "$BUNDLE_ID.share" ] || [ "$SHARE_NAME" != "$APP_NAME" ] \
+  || [ "$WIDGET_ID" != "$BUNDLE_ID.todo-widget" ] || [ "$WIDGET_NAME" != "$EXPECTED_WIDGET_NAME" ]; then
+  echo "✗ 앱·확장의 번들 설정이 설치 대상과 다릅니다: $ACTUAL_ID / $ACTUAL_NAME($ACTUAL_BUNDLE_NAME) / $SHARE_ID($SHARE_NAME) / $WIDGET_ID($WIDGET_NAME)" >&2
   exit 1
 fi
-echo "▸ 확인   id=$ACTUAL_ID  이름=$ACTUAL_NAME  공유=$SHARE_ID  위젯=$WIDGET_ID"
+echo "▸ 확인   id=$ACTUAL_ID  이름=$ACTUAL_NAME  공유=$SHARE_ID($SHARE_NAME)  위젯=$WIDGET_ID($WIDGET_NAME)"
 if grep -rl --binary-files=text -F "$SITE" "$APP" >/dev/null 2>&1; then
   echo "▸ 확인   번들 안에 $SITE 가 들어 있습니다"
 else

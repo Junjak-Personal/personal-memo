@@ -1,14 +1,24 @@
 <script setup lang="ts">
+const route = useRoute()
 const documentPending = useState('memo-document-pending', () => false)
 const header = useAppHeader()
 const contextActive = computed(() => header.mode.value !== 'normal')
+const flushBottom = computed(() => route.meta.flushBottom === true)
 </script>
 
 <template>
   <UDashboardGroup unit="rem" storage="local">
     <AppSidebar />
     <!-- 페이지 페이드는 본문에만 적용한다 — 헤더와 목록 버튼은 화면이 바뀌어도 그대로 둔다. -->
-    <UDashboardPanel id="main" :ui="{ root: 'isolate min-h-0', body: 'p-0 sm:p-0 gap-0 sm:gap-0 pb-[env(safe-area-inset-bottom)] sm:pb-[env(safe-area-inset-bottom)]' }">
+    <UDashboardPanel
+      id="main"
+      :ui="{
+        root: 'isolate min-h-0',
+        body: flushBottom
+          ? 'p-0 sm:p-0 gap-0 sm:gap-0 overflow-y-hidden'
+          : 'p-0 sm:p-0 gap-0 sm:gap-0 pb-[env(safe-area-inset-bottom)] sm:pb-[env(safe-area-inset-bottom)]',
+      }"
+    >
       <template #header>
         <div class="relative shrink-0 bg-default pt-[env(safe-area-inset-top)]" data-testid="app-header">
           <progress v-if="documentPending" aria-label="메모를 불러오는 중" class="absolute inset-x-0 top-0 z-10 h-0.5 w-full accent-primary" data-testid="memo-navigation-progress" />

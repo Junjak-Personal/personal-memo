@@ -14,10 +14,12 @@ const props = withDefaults(
     disabled?: boolean
     /** 단추 크기 — 옆 입력칸과 높이를 맞출 때 */
     size?: 'sm' | 'md'
+    /** 팝오버 열림 방향 — 하단 고정 컴포저에서는 위('top')로 연다 */
+    popoverSide?: 'top' | 'bottom'
     /** data-testid 앞부분 — `<testId>-button` 등 */
     testId?: string
   }>(),
-  { size: 'sm', testId: 'memo-date' },
+  { size: 'sm', popoverSide: 'bottom', testId: 'memo-date' },
 )
 
 const emit = defineEmits<{ change: [date: string | null, dateEnd: string | null] }>()
@@ -60,7 +62,7 @@ function clear() {
 </script>
 
 <template>
-  <UPopover :open="open" :content="{ align: 'start' }" @update:open="onOpen">
+  <UPopover :open="open" :content="{ align: 'start', side: popoverSide, sideOffset: 8, collisionPadding: 12 }" @update:open="onOpen">
     <UButton
       icon="i-material-symbols-calendar-today-outline"
       color="neutral"

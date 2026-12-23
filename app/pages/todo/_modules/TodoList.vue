@@ -27,6 +27,7 @@ const items = computed(() =>
     .sort(compareOpenTodos),
 )
 const openCount = computed(() => items.value.filter((m) => m.done === false).length)
+const canAdd = computed(() => titleInput.value.trim().length > 0)
 
 const today = todayKst()
 
@@ -84,27 +85,37 @@ async function toggle(memo: MemoMeta) {
     </Teleport>
 
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-2.5 sm:gap-4">
-      <form class="flex flex-col gap-1.5 sm:flex-row sm:gap-2" @submit.prevent="add">
+      <form
+        class="flex flex-col gap-1.5 rounded-xl border border-default bg-elevated/40 px-2.5 pt-1.5 pb-2 transition-colors focus-within:border-primary/60 focus-within:bg-default sm:px-3"
+        @submit.prevent="add"
+      >
         <UInput
           v-model="titleInput"
           icon="i-material-symbols-add-task"
-          placeholder="할 일 추가"
+          variant="none"
+          placeholder="할 일 추가..."
+          enterkeyhint="done"
           :maxlength="200"
-          :ui="{ base: 'h-9' }"
-          class="w-full sm:flex-1"
+          :ui="{ base: 'h-8 ps-7 pe-1 py-1 text-sm placeholder:text-dimmed', leading: 'ps-1', leadingIcon: 'size-4 text-dimmed' }"
+          class="w-full"
           data-testid="todo-add-input"
         />
-        <div class="flex items-center gap-1.5 sm:contents">
-          <MemoDatePicker :date="newDate" :date-end="newDateEnd" size="md" test-id="todo-date" @change="onNewDate" />
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <MemoDatePicker :date="newDate" :date-end="newDateEnd" size="sm" test-id="todo-date" @change="onNewDate" />
+          </div>
           <UButton
             type="submit"
+            icon="i-lucide-arrow-up"
+            size="xs"
+            :color="canAdd ? 'primary' : 'neutral'"
+            :variant="canAdd ? 'solid' : 'soft'"
             :loading="adding"
-            :disabled="!titleInput.trim()"
-            class="relative h-9 flex-1 justify-center before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-0.5 sm:h-auto sm:flex-initial sm:before:hidden"
+            :disabled="!canAdd"
+            aria-label="추가"
+            class="relative size-7 shrink-0 justify-center rounded-full before:content-[''] before:absolute before:-inset-2 lg:before:hidden"
             data-testid="todo-add-button"
-          >
-            추가
-          </UButton>
+          />
         </div>
       </form>
 

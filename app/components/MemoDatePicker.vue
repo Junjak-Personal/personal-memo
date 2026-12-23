@@ -66,12 +66,12 @@ function clear() {
       color="neutral"
       variant="outline"
       :size="size"
-      class="relative before:content-[''] before:absolute sm:before:hidden"
+      class="relative max-w-full before:content-[''] before:absolute sm:before:hidden"
       :class="size === 'md' ? 'h-9 before:-inset-y-1 before:-inset-x-0.5 sm:h-auto' : 'h-7 text-xs before:-inset-y-2 before:-inset-x-1 sm:h-auto'"
       :disabled="disabled"
       :data-testid="`${testId}-button`"
     >
-      {{ label }}
+      <span class="truncate">{{ label }}</span>
     </UButton>
 
     <template #content>

@@ -85,7 +85,7 @@ class MemoApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     theme: ThemeData(brightness: Brightness.light),
     darkTheme: ThemeData(brightness: Brightness.dark),
-    title: 'memo',
+    title: 'Memo',
     debugShowCheckedModeBanner: false,
     home: const Shell(),
   );

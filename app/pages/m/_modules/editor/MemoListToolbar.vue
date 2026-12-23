@@ -25,7 +25,7 @@ onBeforeUnmount(() => props.editor.off('transaction', sync))
 <template>
   <div
     v-if="state.visible"
-    class="flex w-full items-center gap-1.5 border-b border-default bg-default px-3 py-1.5 lg:hidden"
+    class="flex w-full items-center gap-1.5 border-b border-default bg-default px-2.5 py-1 lg:hidden"
     role="toolbar"
     aria-label="목록 편집"
     data-testid="memo-list-toolbar"
@@ -35,8 +35,8 @@ onBeforeUnmount(() => props.editor.off('transaction', sync))
       label="내어쓰기"
       color="neutral"
       variant="outline"
-      size="sm"
-      class="min-h-11 flex-1 justify-center"
+      size="xs"
+      class="relative h-8 flex-1 justify-center text-xs before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-0.5"
       :disabled="disabled || !state.outdent"
       data-testid="memo-list-outdent"
       @pointerdown.prevent
@@ -47,8 +47,8 @@ onBeforeUnmount(() => props.editor.off('transaction', sync))
       label="들여쓰기"
       color="neutral"
       variant="outline"
-      size="sm"
-      class="min-h-11 flex-1 justify-center"
+      size="xs"
+      class="relative h-8 flex-1 justify-center text-xs before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-0.5"
       :disabled="disabled || !state.indent"
       data-testid="memo-list-indent"
       @pointerdown.prevent
@@ -60,8 +60,8 @@ onBeforeUnmount(() => props.editor.off('transaction', sync))
       label="완료 전환"
       color="neutral"
       variant="outline"
-      size="sm"
-      class="min-h-11 flex-1 justify-center"
+      size="xs"
+      class="relative h-8 flex-1 justify-center text-xs before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-0.5"
       :disabled="disabled"
       data-testid="memo-list-toggle"
       @pointerdown.prevent

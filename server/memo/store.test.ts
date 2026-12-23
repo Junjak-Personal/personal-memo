@@ -425,16 +425,18 @@ describe('검색·캘린더', () => {
     expect(hits.find((h) => h.id === other.id)!.snippet).toContain('apple')
   })
 
-  it('기간과 겹치는 일정과 기간 안에 만든 메모를 준다', async () => {
+  it('기간과 겹치는 일정과 기간 안에 만든 일반 메모만 준다 (할 일은 created 에서 제외)', async () => {
     await store.create({ ...input('하루', '', { date: '2026-10-10' }), done: false, folder: '' })
     await store.create({ ...input('걸침', '', { date: '2026-09-28', dateEnd: '2026-10-02' }), done: false, folder: '' })
     await store.create({ ...input('밖', '', { date: '2026-11-05' }), done: false, folder: '' })
+    await store.create({ ...input('날짜 없는 할 일'), done: false, folder: '' })
+    await store.create({ ...input('일반 메모'), folder: '' })
     const { scheduled, created } = await store.calendar('2026-10-01', '2026-10-31')
     expect(scheduled.map((m) => m.title).sort()).toEqual(['걸침', '하루'])
     // created 는 오늘(KST) — 테스트가 도는 날에 따라 기간 밖일 수 있으므로 넓은 기간으로 따로 본다
     expect(created).toBeDefined()
     const wide = await store.calendar('2000-01-01', '2100-12-31')
-    expect(wide.created).toHaveLength(3)
+    expect(wide.created.map((m) => m.title)).toEqual(['일반 메모'])
   })
 
   it('캘린더 대조용 목록 — id 와 날짜가 있는 미완료 할 일만, total 은 휴지통까지 센 파일 수', async () => {
@@ -572,14 +574,14 @@ describe('할 일 (done)', () => {
     await rejects(store.setDone('01JZZZZZZZZZZZZZZZZZZZZZZZ', true), 'not_found')
   })
 
-  it('날짜 있는 일반 메모와 끝난 할 일은 일정·구글 대조에서 빠지고, 「이날 만든 메모」에는 남는다', async () => {
+  it('날짜 있는 일반 메모는 「이날 만든 메모」에만 남고, 할 일은 미완료 일정에만 나오며 작성일 목록에서 빠진다', async () => {
     const open = await store.create({ ...input('안 끝남', '', { date: '2026-10-10' }), done: false, folder: '' })
     const finished = await store.create({ ...input('끝남', '', { date: '2026-10-11' }), done: false, folder: '' })
     const journal = await store.create({ ...input('일지', '기록', { date: '2026-10-12' }), folder: '' })
     await store.setDone(finished.id, true)
     const { scheduled } = await store.calendar('2026-10-01', '2026-10-31')
     expect(scheduled.map((m) => m.title)).toEqual(['안 끝남'])
-    expect((await store.calendar('2000-01-01', '2100-12-31')).created).toHaveLength(3)
+    expect((await store.calendar('2000-01-01', '2100-12-31')).created.map((m) => m.title)).toEqual(['일지'])
     const snapshot = await store.calendarSnapshot()
     expect(snapshot.memos.map((m) => m.id)).toEqual([open.id])
     expect(snapshot.total).toBe(3)

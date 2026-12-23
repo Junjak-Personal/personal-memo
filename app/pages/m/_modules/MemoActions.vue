@@ -157,7 +157,7 @@ async function remove() {
       icon="i-material-symbols-more-horiz"
       color="neutral"
       variant="ghost"
-      class="size-11 shrink-0 justify-center"
+      class="relative size-9 shrink-0 justify-center before:content-[''] before:absolute before:-inset-1"
       aria-label="메모 메뉴"
       data-testid="memo-actions-button"
       @click="drawerOpen = true"
@@ -170,12 +170,12 @@ async function remove() {
       :ui="{ body: 'pb-[calc(1rem+env(safe-area-inset-bottom))]' }"
     >
       <template #body>
-        <div class="space-y-4" data-testid="memo-actions-drawer">
+        <div class="space-y-3" data-testid="memo-actions-drawer">
           <!-- 상단 1줄 빠른 도구 4칸 -->
           <div class="grid grid-cols-4 gap-2">
             <button
               type="button"
-              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
+              class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
               data-testid="memo-sheet-find"
               @click="runFromDrawer(() => props.openFind?.())"
             >
@@ -185,7 +185,7 @@ async function remove() {
             <button
               type="button"
               :disabled="!canBlockMove"
-              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
+              class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
               data-testid="memo-sheet-block-move"
               @click="runFromDrawer(() => props.startBlockMove?.())"
             >
@@ -195,7 +195,7 @@ async function remove() {
             <button
               type="button"
               :disabled="!hasOutline"
-              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
+              class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented disabled:opacity-40"
               data-testid="memo-sheet-outline"
               @click="runFromDrawer(() => props.openOutline?.())"
             >
@@ -204,7 +204,7 @@ async function remove() {
             </button>
             <button
               type="button"
-              class="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented"
+              class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl bg-elevated px-1 py-2 text-xs font-medium text-default transition-colors active:bg-accented"
               data-testid="memo-actions-copy-link"
               @click="runFromDrawer(() => share.copyMemoAddress(props.memoId()))"
             >
@@ -213,14 +213,14 @@ async function remove() {
             </button>
           </div>
 
-          <!-- 하단 44px 터치 목록 -->
+          <!-- 하단 목록 -->
           <div class="flex flex-col divide-y divide-default rounded-xl border border-default">
             <div class="flex flex-col p-1">
               <UButton
                 :icon="isFavorite ? 'i-material-symbols-star' : 'i-material-symbols-star-outline'"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 :disabled="navigation.pending.value"
                 data-testid="memo-sheet-favorite"
                 @click="runFromDrawer(toggleFavorite)"
@@ -231,7 +231,7 @@ async function remove() {
                 :icon="done === null ? 'i-material-symbols-add-task' : 'i-material-symbols-remove-done'"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-sheet-todo"
                 @click="runFromDrawer(() => { void todo.setDone(props.memoId(), done === null ? false : null) })"
               >
@@ -242,7 +242,7 @@ async function remove() {
                   icon="i-material-symbols-link"
                   color="neutral"
                   variant="ghost"
-                  class="min-h-11 w-full justify-start gap-3 px-3"
+                  class="min-h-10 w-full justify-start gap-2.5 px-3"
                   data-testid="memo-sheet-public-copy"
                   @click="runFromDrawer(() => share.copyLink(props.memoId()))"
                 >
@@ -252,7 +252,7 @@ async function remove() {
                   icon="i-material-symbols-public-off"
                   color="neutral"
                   variant="ghost"
-                  class="min-h-11 w-full justify-start gap-3 px-3"
+                  class="min-h-10 w-full justify-start gap-2.5 px-3"
                   :disabled="isInheritedPublic"
                   data-testid="memo-sheet-public-toggle"
                   @click="runFromDrawer(() => share.setPublic(props.memoId(), false))"
@@ -265,7 +265,7 @@ async function remove() {
                 icon="i-material-symbols-public"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-sheet-public-toggle"
                 @click="runFromDrawer(() => share.setPublic(props.memoId(), true))"
               >
@@ -275,7 +275,7 @@ async function remove() {
                 icon="i-material-symbols-drive-file-move-outline"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-sheet-move"
                 @click="runFromDrawer(() => { moveOpen = true })"
               >
@@ -288,7 +288,7 @@ async function remove() {
                 icon="i-material-symbols-content-paste-go"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-paste-plain"
                 @click="runFromDrawer(() => pasteWithMode?.('plain'))"
               >
@@ -298,7 +298,7 @@ async function remove() {
                 icon="i-material-symbols-markdown-outline"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-paste-markdown"
                 @click="runFromDrawer(() => pasteWithMode?.('markdown'))"
               >
@@ -311,7 +311,7 @@ async function remove() {
                 icon="i-material-symbols-history"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-sheet-history"
                 @click="runFromDrawer(openHistory)"
               >
@@ -322,7 +322,7 @@ async function remove() {
                 icon="i-material-symbols-code"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-sheet-source"
                 @click="runFromDrawer(() => openSource?.())"
               >
@@ -332,7 +332,7 @@ async function remove() {
                 icon="i-material-symbols-note-stack-add-outline"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 data-testid="memo-sheet-template"
                 @click="runFromDrawer(openSaveTemplate)"
               >
@@ -342,7 +342,7 @@ async function remove() {
                 icon="i-material-symbols-sync"
                 color="neutral"
                 variant="ghost"
-                class="min-h-11 w-full justify-between gap-3 px-3"
+                class="min-h-10 w-full justify-between gap-2.5 px-3"
                 data-testid="memo-sheet-sync"
                 @click="runFromDrawer(() => header.openSyncSheet())"
               >
@@ -356,7 +356,7 @@ async function remove() {
                 icon="i-material-symbols-delete-outline"
                 color="error"
                 variant="ghost"
-                class="min-h-11 w-full justify-start gap-3 px-3"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
                 :loading="removing"
                 data-testid="memo-sheet-trash"
                 @click="runFromDrawer(remove)"

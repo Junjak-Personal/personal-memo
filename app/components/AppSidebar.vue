@@ -741,7 +741,7 @@ async function logout() {
         icon="i-lucide-chevrons-left"
         color="neutral"
         variant="ghost"
-        class="size-11 shrink-0 justify-center"
+        class="size-9 shrink-0 justify-center"
         aria-label="메뉴 닫기"
         data-testid="sidebar-menu-close"
         @click="toggle"
@@ -760,7 +760,7 @@ async function logout() {
               icon="i-material-symbols-refresh"
               color="neutral"
               variant="ghost"
-              class="size-11 justify-center lg:size-8"
+              class="size-9 justify-center lg:size-8"
               :loading="refreshingTree"
               aria-label="트리 새로고침"
               data-testid="sidebar-tree-refresh"
@@ -772,7 +772,7 @@ async function logout() {
               icon="i-material-symbols-create-new-folder-outline"
               color="neutral"
               variant="ghost"
-              class="size-11 justify-center lg:size-8"
+              class="size-9 justify-center lg:size-8"
               aria-label="새 폴더"
               data-testid="sidebar-new-folder-button"
               @click="folders.startCreate('')"
@@ -784,7 +784,7 @@ async function logout() {
                 icon="i-material-symbols-add"
                 color="neutral"
                 variant="ghost"
-                class="size-11 justify-center lg:size-8"
+                class="size-9 justify-center lg:size-8"
                 :loading="creating"
                 aria-label="새 메모"
                 data-testid="sidebar-new-button"
@@ -804,7 +804,7 @@ async function logout() {
         icon="i-material-symbols-search"
         :loading="searching"
         :aria-busy="searching"
-        :ui="{ base: 'h-11 lg:h-9', leadingIcon: 'motion-reduce:animate-none' }"
+        :ui="{ base: 'h-9', leadingIcon: 'motion-reduce:animate-none' }"
         placeholder="검색"
         class="flex-1"
         data-testid="sidebar-search-input"
@@ -827,7 +827,7 @@ async function logout() {
           icon="i-material-symbols-manage-search"
           color="neutral"
           variant="outline"
-          class="size-11 shrink-0 justify-center lg:size-9"
+          class="relative size-9 shrink-0 justify-center before:content-[''] before:absolute before:-inset-1 lg:before:hidden"
           aria-label="최근 메모·즐겨찾기 빠르게 열기"
           data-testid="sidebar-quick-switch"
           @click="quickSwitch?.show()"
@@ -853,7 +853,7 @@ async function logout() {
       >
         <NuxtLink
           :to="memoPath(hit.id)"
-          class="block min-h-11 rounded-md px-2 py-1.5 pe-11"
+          class="block min-h-10 rounded-md px-2 py-1.5 pe-10"
           @click.capture="suppressPressClick($event, hit.id)"
         >
           <p class="truncate text-sm font-medium">{{ hit.title || '제목 없음' }}</p>
@@ -866,7 +866,7 @@ async function logout() {
           variant="ghost"
           :aria-label="`${hit.title || '제목 없음'} 메모 메뉴`"
           :data-state="activeRowMenu?.kind === 'search' && activeRowMenu.key === hit.id && activeRowMenu.source === 'button' ? 'open' : 'closed'"
-          class="absolute end-0 top-0 size-11 justify-center lg:end-1 lg:top-1 lg:size-8 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 data-[state=open]:opacity-100"
+          class="absolute end-0.5 top-0.5 size-9 justify-center lg:end-1 lg:top-1 lg:size-8 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 data-[state=open]:opacity-100"
           data-testid="sidebar-search-menu"
           @pointerdown.stop
           @click.stop="openSearchButtonMenu($event, hit)"
@@ -989,7 +989,7 @@ async function logout() {
               variant="ghost"
               active-color="primary"
               active-variant="soft"
-              class="size-11 justify-center lg:size-9"
+              class="size-10 justify-center lg:size-9"
               :aria-label="link.label"
               :data-testid="link.testId"
             >
@@ -1008,12 +1008,12 @@ async function logout() {
               </UChip>
             </UButton>
           </UTooltip>
-          <UDropdownMenu :items="moreMenu" :content="{ align: 'end', side: 'top' }" :ui="{ item: 'min-h-11 lg:min-h-0' }">
+          <UDropdownMenu :items="moreMenu" :content="{ align: 'end', side: 'top' }" :ui="{ item: 'min-h-10 lg:min-h-0' }">
             <UButton
               icon="i-material-symbols-more-horiz"
               color="neutral"
               :variant="moreActive ? 'soft' : 'ghost'"
-              :class="['size-11 justify-center lg:size-9', moreActive && 'text-primary']"
+              :class="['size-10 justify-center lg:size-9', moreActive && 'text-primary']"
               :ui="{ leadingIcon: 'size-6 lg:size-5' }"
               aria-label="더 보기"
               data-testid="sidebar-more-menu"
@@ -1032,7 +1032,7 @@ async function logout() {
     :open="activeRowMenu !== null"
     :items="activeRowMenuItems"
     :content="activeRowMenuContent"
-    :ui="{ item: 'min-h-11 lg:min-h-0' }"
+    :ui="{ item: 'min-h-10 lg:min-h-0' }"
     @update:open="onSharedRowMenuOpen"
   >
     <template #item-label="{ item: menuItem }">

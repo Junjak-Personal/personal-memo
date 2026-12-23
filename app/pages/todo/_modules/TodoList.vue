@@ -27,6 +27,7 @@ const items = computed(() =>
     .sort(compareOpenTodos),
 )
 const openCount = computed(() => items.value.filter((m) => m.done === false).length)
+const canAdd = computed(() => titleInput.value.trim().length > 0)
 
 const today = todayKst()
 
@@ -66,7 +67,7 @@ async function toggle(memo: MemoMeta) {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+  <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col">
     <Teleport to="#app-header-title" defer>할 일</Teleport>
     <Teleport to="#app-header-actions" defer>
       <span class="hidden text-sm text-muted sm:inline" data-testid="todo-open-count">{{ openCount }}개 남음</span>
@@ -76,64 +77,92 @@ async function toggle(memo: MemoMeta) {
         variant="ghost"
         size="sm"
         icon="i-material-symbols-task-alt"
-        class="min-h-11 shrink-0 px-2.5 lg:min-h-8"
+        class="relative h-8 shrink-0 px-2 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
         data-testid="todo-done-link"
       >
         완료 목록
       </UButton>
     </Teleport>
 
-    <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div class="flex items-center justify-between text-xs text-muted sm:hidden">
-        <span>남은 할 일 {{ openCount }}개</span>
+    <div class="min-h-0 flex-1 overflow-y-auto px-3.5 pt-2 pb-4 sm:px-6 sm:pt-4 sm:pb-6" data-testid="todo-scroll-area">
+      <div class="mx-auto flex w-full max-w-2xl flex-col">
+        <p v-if="error" class="py-20 text-center text-error">{{ error }}</p>
+        <div v-else-if="tree && !items.length" class="flex flex-col items-center gap-3 py-20 text-center text-muted" data-testid="todo-empty">
+          <UIcon name="i-material-symbols-task-alt" class="size-10 text-dimmed" />
+          남은 할 일이 없습니다
+        </div>
+        <div v-else class="flex flex-col gap-0.5">
+          <p class="pb-1 text-xs text-muted sm:hidden">남은 할 일 {{ openCount }}개</p>
+          <ul class="flex flex-col divide-y divide-default" data-testid="todo-list">
+            <li v-for="memo in items" :key="memo.id" class="flex items-center gap-2 py-2 sm:gap-3 sm:py-2.5" :data-testid="`todo-item-${memo.id}`">
+              <span
+                class="-ms-1.5 flex size-9 shrink-0 items-center justify-center sm:ms-0 sm:size-auto"
+                @click.self="!todo.pending.value.includes(memo.id) && toggle(memo)"
+              >
+                <UCheckbox
+                  :model-value="memo.done === true"
+                  :disabled="todo.pending.value.includes(memo.id)"
+                  :aria-label="memo.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
+                  size="lg"
+                  data-testid="todo-check"
+                  @update:model-value="toggle(memo)"
+                />
+              </span>
+              <NuxtLink :to="memoPath(memo.id)" class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+                <p class="truncate" :class="memo.done ? 'text-muted line-through' : 'font-medium'">{{ memo.title || '제목 없음' }}</p>
+                <p v-if="memo.date" class="truncate text-xs text-muted">
+                  <span :class="overdue(memo) && 'text-error'">{{ dateLabel(memo) }}</span>
+                </p>
+              </NuxtLink>
+              <TodoPriorityMenu
+                :priority="memo.priority"
+                :disabled="memo.done === true || todo.pending.value.includes(memo.id)"
+                test-id="todo-priority"
+                @pick="todo.setPriority(memo.id, $event)"
+              />
+            </li>
+          </ul>
+        </div>
       </div>
-      <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="add">
+    </div>
+
+    <div
+      class="shrink-0 border-t border-default/60 bg-default/95 px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-6 sm:pt-3"
+      data-testid="todo-composer-dock"
+    >
+      <form
+        class="mx-auto flex w-full max-w-2xl flex-col gap-1.5 rounded-xl border border-default bg-elevated/40 px-2.5 pt-1.5 pb-2 transition-colors focus-within:border-primary/60 focus-within:bg-default sm:px-3"
+        @submit.prevent="add"
+      >
         <UInput
           v-model="titleInput"
           icon="i-material-symbols-add-task"
-          placeholder="할 일 추가"
+          variant="none"
+          placeholder="할 일 추가..."
+          enterkeyhint="done"
           :maxlength="200"
-          :ui="{ base: 'h-11 sm:h-9' }"
-          class="w-full sm:flex-1"
+          :ui="{ base: 'h-8 ps-7 pe-1 py-1 text-sm placeholder:text-dimmed', leading: 'ps-1', leadingIcon: 'size-4 text-dimmed' }"
+          class="w-full"
           data-testid="todo-add-input"
         />
-        <div class="flex items-center gap-2 sm:contents">
-          <MemoDatePicker :date="newDate" :date-end="newDateEnd" size="md" test-id="todo-date" @change="onNewDate" />
-          <UButton type="submit" :loading="adding" :disabled="!titleInput.trim()" class="min-h-11 flex-1 justify-center sm:min-h-0 sm:flex-initial" data-testid="todo-add-button">추가</UButton>
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <MemoDatePicker :date="newDate" :date-end="newDateEnd" size="sm" popover-side="top" test-id="todo-date" @change="onNewDate" />
+          </div>
+          <UButton
+            type="submit"
+            icon="i-lucide-arrow-up"
+            size="xs"
+            :color="canAdd ? 'primary' : 'neutral'"
+            :variant="canAdd ? 'solid' : 'soft'"
+            :loading="adding"
+            :disabled="!canAdd"
+            aria-label="추가"
+            class="relative size-7 shrink-0 justify-center rounded-full before:content-[''] before:absolute before:-inset-2 lg:before:hidden"
+            data-testid="todo-add-button"
+          />
         </div>
       </form>
-
-      <p v-if="error" class="py-20 text-center text-error">{{ error }}</p>
-      <div v-else-if="tree && !items.length" class="flex flex-col items-center gap-3 py-20 text-center text-muted" data-testid="todo-empty">
-        <UIcon name="i-material-symbols-task-alt" class="size-10 text-dimmed" />
-        남은 할 일이 없습니다
-      </div>
-      <ul v-else class="flex flex-col divide-y divide-default" data-testid="todo-list">
-        <li v-for="memo in items" :key="memo.id" class="flex min-h-14 items-center gap-2 py-1.5" :data-testid="`todo-item-${memo.id}`">
-          <span class="-ms-2.5 flex size-11 shrink-0 items-center justify-center">
-            <UCheckbox
-              :model-value="memo.done === true"
-              :disabled="todo.pending.value.includes(memo.id)"
-              :aria-label="memo.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
-              size="lg"
-              data-testid="todo-check"
-              @update:model-value="toggle(memo)"
-            />
-          </span>
-          <NuxtLink :to="memoPath(memo.id)" class="flex min-h-11 min-w-0 flex-1 flex-col justify-center">
-            <p class="truncate" :class="memo.done ? 'text-muted line-through' : 'font-medium'">{{ memo.title || '제목 없음' }}</p>
-            <p v-if="memo.date" class="truncate text-xs text-muted">
-              <span :class="overdue(memo) && 'text-error'">{{ dateLabel(memo) }}</span>
-            </p>
-          </NuxtLink>
-          <TodoPriorityMenu
-            :priority="memo.priority"
-            :disabled="memo.done === true || todo.pending.value.includes(memo.id)"
-            test-id="todo-priority"
-            @pick="todo.setPriority(memo.id, $event)"
-          />
-        </li>
-      </ul>
     </div>
   </div>
 </template>

@@ -91,24 +91,26 @@ function titleOf(memoId: string) {
       />
     </Teleport>
 
-    <!-- 모바일: 44px 터치 타깃을 확보한 월 이동 서브 바 -->
-    <div class="flex items-center justify-between gap-2 border-b border-default bg-default px-3 py-1.5 lg:hidden" data-testid="calendar-mobile-nav">
-      <div class="flex items-center gap-1">
+    <!-- 모바일: 슬림한 월 이동 서브 바 (시각 크기는 컴팩트하게, 투명 히트 영역으로 탭 편의 유지) -->
+    <div class="flex items-center justify-between gap-2 border-b border-default bg-default px-3 py-1 lg:hidden" data-testid="calendar-mobile-nav">
+      <div class="flex items-center gap-0.5">
         <UButton
           icon="i-material-symbols-chevron-left"
           color="neutral"
           variant="ghost"
-          class="size-11 justify-center"
+          size="sm"
+          class="relative size-8 justify-center before:content-[''] before:absolute before:-inset-1.5"
           aria-label="이전 달"
           data-testid="calendar-mobile-prev-button"
           @click="go(shiftMonth(month, -1))"
         />
-        <span class="min-w-28 text-center text-sm font-semibold">{{ monthLabel }}</span>
+        <span class="min-w-24 text-center text-sm font-semibold">{{ monthLabel }}</span>
         <UButton
           icon="i-material-symbols-chevron-right"
           color="neutral"
           variant="ghost"
-          class="size-11 justify-center"
+          size="sm"
+          class="relative size-8 justify-center before:content-[''] before:absolute before:-inset-1.5"
           aria-label="다음 달"
           data-testid="calendar-mobile-next-button"
           @click="go(shiftMonth(month, 1))"
@@ -117,8 +119,8 @@ function titleOf(memoId: string) {
       <UButton
         color="neutral"
         variant="outline"
-        size="sm"
-        class="min-h-11 shrink-0 px-3.5"
+        size="xs"
+        class="relative h-7 shrink-0 px-2.5 text-xs before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-1.5"
         data-testid="calendar-mobile-today-button"
         @click="go(today.slice(0, 7), today)"
       >

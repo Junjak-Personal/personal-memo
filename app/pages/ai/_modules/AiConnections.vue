@@ -64,7 +64,7 @@ async function disconnectAll() {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+  <div class="flex w-full min-w-0 flex-col gap-3 px-3.5 py-3 sm:gap-6 sm:p-6">
     <Teleport to="#app-header-title" defer>AI 연결</Teleport>
 
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -75,7 +75,7 @@ async function disconnectAll() {
           <h2 class="text-sm font-semibold">연결 주소 (MCP)</h2>
           <div class="flex items-center gap-2">
             <code class="min-w-0 flex-1 truncate rounded-md border border-default bg-elevated px-3 py-2 text-sm" data-testid="ai-mcp-url">{{ data.mcpUrl }}</code>
-            <UButton color="neutral" variant="outline" icon="i-material-symbols-content-copy-outline" class="min-h-11 shrink-0 lg:min-h-8" data-testid="ai-mcp-url-copy" @click="copy(data.mcpUrl)">
+            <UButton color="neutral" variant="outline" size="sm" icon="i-material-symbols-content-copy-outline" class="relative h-9 shrink-0 px-3 before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-1 lg:h-8 lg:before:hidden" data-testid="ai-mcp-url-copy" @click="copy(data.mcpUrl)">
               복사
             </UButton>
           </div>
@@ -84,7 +84,7 @@ async function disconnectAll() {
             <li>ChatGPT: 설정 → 앱(커넥터) → 고급 설정에서 개발자 모드를 켜고 → 앱 만들기 → 위 주소, 인증은 OAuth → 이 앱의 승인 화면에서 허용 (유료 요금제)</li>
             <li>
               Claude Code: <code class="text-xs">{{ claudeCodeCommand }}</code>
-              <UButton size="xs" color="neutral" variant="ghost" icon="i-material-symbols-content-copy-outline" class="size-11 align-middle justify-center lg:size-7" aria-label="명령 복사" @click="copy(claudeCodeCommand)" />
+              <UButton size="xs" color="neutral" variant="ghost" icon="i-material-symbols-content-copy-outline" class="relative size-7 align-middle justify-center before:content-[''] before:absolute before:-inset-2 lg:before:hidden" aria-label="명령 복사" @click="copy(claudeCodeCommand)" />
               그다음 <code class="text-xs">/mcp</code> 에서 로그인
             </li>
             <li>AI 는 메모를 읽고 쓰고 휴지통으로 옮길 수 있습니다. 영구 삭제는 못 합니다.</li>
@@ -100,7 +100,7 @@ async function disconnectAll() {
               variant="outline"
               size="sm"
               icon="i-material-symbols-link-off"
-              class="min-h-11 shrink-0 lg:min-h-8"
+              class="relative h-8 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
               :disabled="!data.connections.length"
               data-testid="ai-disconnect-all"
               @click="confirmOpen = true"
@@ -116,7 +116,7 @@ async function disconnectAll() {
                 <p class="truncate font-medium">{{ c.clientHost }}</p>
                 <p class="truncate text-xs text-muted">연결 {{ formatTime(c.createdAt) }} · 마지막 사용 {{ formatTime(c.lastUsedAt) }}</p>
               </div>
-              <UButton color="neutral" variant="outline" size="sm" class="min-h-11 shrink-0 lg:min-h-8" :loading="busy === c.id" data-testid="ai-disconnect" @click="disconnect(c.id)">끊기</UButton>
+              <UButton color="neutral" variant="outline" size="sm" class="relative h-8 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden" :loading="busy === c.id" data-testid="ai-disconnect" @click="disconnect(c.id)">끊기</UButton>
             </li>
           </ul>
         </section>

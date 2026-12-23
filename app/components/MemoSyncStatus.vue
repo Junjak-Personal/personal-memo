@@ -110,12 +110,12 @@ function retrySave() {
       :color="mobileChip.color"
       variant="soft"
       size="xs"
-      class="order-first min-h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs lg:order-none lg:hidden"
+      class="order-first relative h-7 shrink-0 gap-1 rounded-full px-2.5 text-xs before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-1 lg:order-none lg:hidden"
       :aria-label="`동기화·저장 상태: ${mobileChip.label}`"
       data-testid="memo-sync-mobile-chip"
       @click="openMobileSheet"
     >
-      <UIcon :name="mobileChip.icon" class="size-4 shrink-0" :class="mobileChip.spin && 'animate-spin'" />
+      <UIcon :name="mobileChip.icon" class="size-3.5 shrink-0" :class="mobileChip.spin && 'animate-spin'" />
       <span>{{ mobileChip.label }}</span>
     </UButton>
 
@@ -139,7 +139,7 @@ function retrySave() {
             color="error"
             variant="soft"
             icon="i-material-symbols-refresh"
-            class="min-h-11 w-full justify-center"
+            class="h-10 w-full justify-center"
             data-testid="memo-sync-drawer-retry-save"
             @click="retrySave"
           >
@@ -157,7 +157,7 @@ function retrySave() {
               :to="memoPath(draft.id)"
               color="neutral"
               variant="outline"
-              class="min-h-11 w-full justify-start text-left"
+              class="min-h-10 w-full justify-start text-left"
               :data-testid="`memo-sync-drawer-draft-${index}`"
               @click="drawerOpen = false"
             >
@@ -172,7 +172,7 @@ function retrySave() {
 
           <UButton
             icon="i-material-symbols-refresh"
-            class="min-h-11 w-full justify-center"
+            class="h-10 w-full justify-center"
             :loading="running"
             :disabled="!sync.online.value"
             data-testid="memo-sync-drawer-refresh"

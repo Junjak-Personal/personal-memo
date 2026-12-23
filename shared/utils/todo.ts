@@ -1,6 +1,7 @@
 /**
  * 할 일 (frontmatter `done`, 2026-10-08). 키 없음 = 메모, `done: false` = 안 끝난 할 일, `done: true` = 끝난 할 일.
- * 끝난 할 일은 일정이 아니다 — 앱 캘린더의 「일정」과 구글 캘린더에서 빠진다(「이날 만든 메모」에는 남는다).
+ * 끝난 할 일은 일정이 아니다 — 앱 캘린더의 「일정」과 구글 캘린더에서 빠진다.
+ * 할 일은 작성일(created) 기준 캘린더 점·「이날 만든 메모」에도 표시하지 않고, 일정(date)으로만 표시한다.
  *
  * 할 일과 「할 일」 폴더는 함께 간다 (2026-10-22 사용자 요청) — 할 일은 「할 일」 폴더 바로 아래에만 있다.
  * 할 일로 두면 그 폴더로 옮기고, 풀면 최상위로 옮긴다. 메모를 그 폴더로 옮기면 할 일이 되고, 밖으로 옮기면 일반 메모가 된다.
@@ -17,6 +18,11 @@ export const PRIORITY_LABEL = { high: '상', medium: '중', low: '하' } satisfi
 
 export function isTodoPriority(value: unknown): value is TodoPriority {
   return typeof value === 'string' && (TODO_PRIORITIES as readonly string[]).includes(value)
+}
+
+/** 할 일 여부 (`done: false` 안 끝남, `done: true` 끝남). 일반 메모는 `done: null`. */
+export function isTodo<T extends Pick<MemoMeta, 'done'>>(memo: T): boolean {
+  return memo.done !== null
 }
 
 /** 날짜가 있는 미완료 할 일만 일정이다. 일반 메모의 날짜는 기록용으로 보존한다. */

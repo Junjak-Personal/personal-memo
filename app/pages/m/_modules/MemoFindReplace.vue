@@ -165,7 +165,7 @@ defineExpose({ show, close })
 
   <!-- 모바일: 상단 헤더를 대체하는 인라인 찾기·바꾸기 컨텍스트 바 -->
   <Teleport v-else-if="open" to="#app-header-context" defer>
-    <div class="space-y-2 py-2" data-testid="memo-find-mobile-bar">
+    <div class="space-y-1.5 py-1.5" data-testid="memo-find-mobile-bar">
       <div class="flex items-center gap-1">
         <UInput
           ref="mobileInput"
@@ -175,7 +175,7 @@ defineExpose({ show, close })
           placeholder="문서에서 찾기"
           :maxlength="1000"
           class="min-w-0 flex-1"
-          :ui="{ base: 'h-11' }"
+          :ui="{ base: 'h-9' }"
           data-testid="memo-find-query-input"
           @update:model-value="scheduleMobileSearch"
           @keydown="onSearchKey"
@@ -192,7 +192,7 @@ defineExpose({ show, close })
           icon="i-material-symbols-arrow-upward"
           color="neutral"
           variant="ghost"
-          class="size-11 shrink-0 justify-center"
+          class="size-9 shrink-0 justify-center"
           aria-label="이전 검색 결과"
           :disabled="!count"
           data-testid="memo-find-previous"
@@ -202,7 +202,7 @@ defineExpose({ show, close })
           icon="i-material-symbols-arrow-downward"
           color="neutral"
           variant="ghost"
-          class="size-11 shrink-0 justify-center"
+          class="size-9 shrink-0 justify-center"
           aria-label="다음 검색 결과"
           :disabled="!count"
           data-testid="memo-find-next"
@@ -213,7 +213,7 @@ defineExpose({ show, close })
           icon="i-material-symbols-find-replace"
           :color="showReplace ? 'primary' : 'neutral'"
           :variant="showReplace ? 'soft' : 'ghost'"
-          class="size-11 shrink-0 justify-center"
+          class="size-9 shrink-0 justify-center"
           aria-label="바꾸기 열기"
           :aria-pressed="showReplace"
           data-testid="memo-find-toggle-replace"
@@ -223,7 +223,7 @@ defineExpose({ show, close })
           icon="i-material-symbols-close"
           color="neutral"
           variant="ghost"
-          class="size-11 shrink-0 justify-center"
+          class="size-9 shrink-0 justify-center"
           aria-label="찾기 닫기"
           data-testid="memo-find-close"
           @click="close"
@@ -236,14 +236,14 @@ defineExpose({ show, close })
           aria-label="바꿀 내용"
           placeholder="바꿀 내용 · 비우면 삭제"
           class="min-w-0 flex-1"
-          :ui="{ base: 'h-11' }"
+          :ui="{ base: 'h-9' }"
           data-testid="memo-find-replacement-input"
         />
         <UButton
           color="neutral"
           variant="outline"
           size="sm"
-          class="min-h-11 shrink-0 px-3"
+          class="relative h-9 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-0.5"
           :disabled="!count || result?.limited"
           data-testid="memo-find-replace-all"
           @click="replace(true)"
@@ -252,7 +252,7 @@ defineExpose({ show, close })
         </UButton>
         <UButton
           size="sm"
-          class="min-h-11 shrink-0 px-3"
+          class="relative h-9 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-0.5"
           :disabled="!count"
           data-testid="memo-find-replace-current"
           @click="replace(false)"

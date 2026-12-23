@@ -24,8 +24,13 @@ async function showTemplates(folder = '') {
         <span class="hidden lg:inline">왼쪽 목록에서 메모를 고르거나 새로 만드세요</span>
         <span class="lg:hidden">» 를 눌러 목록을 열거나 새로 만드세요</span>
       </p>
-      <UDropdownMenu :items="creationItems('', showTemplates)" :ui="{ item: 'min-h-11 lg:min-h-0' }">
-        <UButton icon="i-material-symbols-add" class="min-h-11 px-4 lg:min-h-9" :loading="creating" data-testid="home-new-button">
+      <UDropdownMenu :items="creationItems('', showTemplates)" :ui="{ item: 'min-h-10 lg:min-h-0' }">
+        <UButton
+          icon="i-material-symbols-add"
+          class="relative h-9 px-4 before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-1 lg:before:hidden"
+          :loading="creating"
+          data-testid="home-new-button"
+        >
           새 메모
         </UButton>
         <template #item-label="{ item }">

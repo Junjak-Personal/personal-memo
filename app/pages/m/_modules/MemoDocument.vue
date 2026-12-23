@@ -925,12 +925,12 @@ function showTableBubble({ editor, view, state }: MenuContext) {
 
       <!-- 모바일 보조 영역: 일반 모드에서만 표시. 네이티브 앱(bridge.native)에서는 평소 빈 띠 없이 0px, 이미지·코드 선택 시에만 독립 바 노출 -->
       <Teleport v-if="header.mode.value === 'normal' && !blockMoveActive && !isDesktop" to="#app-header-secondary" defer>
-        <div v-if="!bridge.native" class="border-b border-default bg-default px-2 py-1 lg:hidden" data-testid="memo-mobile-toolbar">
+        <div v-if="!bridge.native" class="border-b border-default bg-default px-1.5 py-0.5 lg:hidden" data-testid="memo-mobile-toolbar">
           <UEditorToolbar
             :editor="editor"
             :items="mobileToolbarItems"
-            size="md"
-            :ui="{ base: 'w-full justify-between gap-0.5', group: 'gap-0.5', separator: 'mx-0.5 h-5' }"
+            size="sm"
+            :ui="{ base: 'w-full justify-between gap-0.5', group: 'gap-0.5', separator: 'mx-0.5 h-4' }"
           />
         </div>
         <MemoListToolbar v-if="!bridge.native" :editor="editor" :disabled="memo.unreadable || sourceOpen" />
@@ -956,7 +956,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
                 color="neutral"
                 variant="outline"
                 size="sm"
-                class="min-h-11 lg:min-h-8"
+                class="relative h-8 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
                 data-testid="memo-format-source-open"
                 @click="openSource"
               >
@@ -965,7 +965,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
               <UButton
                 color="warning"
                 size="sm"
-                class="min-h-11 lg:min-h-8"
+                class="relative h-8 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
                 data-testid="memo-format-save-accept"
                 @click="autosave.acceptFormat()"
               >
@@ -989,7 +989,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
                 color="neutral"
                 variant="outline"
                 size="sm"
-                class="min-h-11 lg:min-h-8"
+                class="relative h-8 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
                 :loading="remoteChecking"
                 data-testid="memo-remote-refresh"
                 @click="refreshCurrentMemo(true)"
@@ -1001,7 +1001,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </div>
       </Teleport>
 
-      <div class="mx-auto w-full max-w-4xl px-4 pt-6 sm:px-14 sm:pt-10">
+      <div class="mx-auto w-full max-w-4xl px-4 pt-4 sm:px-14 sm:pt-10">
         <UAlert
           v-if="memo.unreadable"
           color="warning"
@@ -1066,7 +1066,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
             @keydown="onTitleKeydown"
           />
         </div>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
+        <div class="mt-2.5 flex flex-wrap items-center gap-1.5 sm:mt-3 sm:gap-2">
           <MemoDatePicker :date="date" :date-end="dateEnd" :disabled="memo.unreadable" @change="onDateChange" />
           <TodoPriorityMenu
             v-if="todoDone !== null && autosave"
@@ -1080,7 +1080,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
           <UTooltip v-if="isPublicMemo" text="공개 링크 복사">
             <button
               type="button"
-              class="inline-flex min-h-9 items-center gap-1 rounded-full bg-elevated px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-accented/70 hover:text-default sm:min-h-7"
+              class="relative inline-flex h-7 items-center gap-1 rounded-full bg-elevated px-2.5 text-xs font-medium text-muted transition-colors hover:bg-accented/70 hover:text-default before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-1 sm:before:hidden"
               aria-label="외부 공개 중 — 공개 링크 복사"
               data-testid="memo-public-badge"
               @click="share.copyLink(autosave.currentId())"

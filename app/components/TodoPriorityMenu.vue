@@ -29,14 +29,14 @@ const items = computed<DropdownMenuItem[]>(() =>
 </script>
 
 <template>
-  <UDropdownMenu :items="items" :content="{ align: 'end' }" :ui="{ item: 'min-h-11 lg:min-h-0' }" :disabled="disabled">
+  <UDropdownMenu :items="items" :content="{ align: 'end' }" :ui="{ item: 'min-h-10 lg:min-h-0' }" :disabled="disabled">
     <UButton
       :label="PRIORITY_LABEL[priority]"
       icon="i-material-symbols-flag-outline"
       :color="priority === 'high' ? 'primary' : 'neutral'"
       :variant="priority === 'medium' ? 'outline' : 'soft'"
       :size="size ?? 'xs'"
-      class="min-h-11 min-w-11 justify-center lg:min-h-0 lg:min-w-0"
+      class="relative h-7 shrink-0 justify-center px-2 text-xs before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-1.5 lg:h-auto lg:before:hidden"
       :disabled="disabled"
       :aria-label="`중요도 ${PRIORITY_LABEL[priority]}`"
       :data-testid="testId"

@@ -141,9 +141,9 @@ export interface SearchHit extends MemoMeta {
 }
 
 export interface CalendarResponse {
-  /** created 가 기간 안인 메모 */
+  /** created 가 기간 안인 일반 메모 (할 일은 제외) */
   created: MemoMeta[]
-  /** date ~ date_end 가 기간과 겹치는 메모 */
+  /** date ~ date_end 가 기간과 겹치는 미완료 할 일 */
   scheduled: MemoMeta[]
 }
 

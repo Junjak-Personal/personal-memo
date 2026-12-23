@@ -84,14 +84,14 @@ async function reload() {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col p-4 sm:p-6" data-testid="tags-page">
+  <div class="flex w-full min-w-0 flex-col p-3.5 sm:p-6" data-testid="tags-page">
     <Teleport to="#app-header-title" defer>태그</Teleport>
 
     <div class="mx-auto w-full max-w-5xl" :aria-busy="loading">
       <div v-if="loading" class="flex flex-col gap-4" role="status" data-testid="tags-list-loading">
         <span class="sr-only">태그와 메모를 불러오는 중입니다</span>
         <div class="flex flex-wrap gap-2">
-          <USkeleton v-for="index in 4" :key="index" class="h-11 w-24" />
+          <USkeleton v-for="index in 4" :key="index" class="h-8 w-20" />
         </div>
         <USkeleton v-for="index in 3" :key="index" class="h-16 w-full" />
       </div>
@@ -105,7 +105,7 @@ async function reload() {
         data-testid="tags-list-error"
       >
         <template #actions>
-          <UButton color="neutral" variant="outline" class="min-h-11" data-testid="tags-list-retry" @click="reload">
+          <UButton color="neutral" variant="outline" size="sm" class="relative h-9 px-3 before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-1 lg:before:hidden" data-testid="tags-list-retry" @click="reload">
             다시 불러오기
           </UButton>
         </template>
@@ -117,16 +117,16 @@ async function reload() {
         <p class="text-sm text-muted">메모에 태그를 붙이면 여기에서 모아 볼 수 있습니다</p>
       </div>
 
-      <div v-else class="flex min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
+      <div v-else class="flex min-w-0 flex-col gap-5 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
         <aside class="min-w-0">
-          <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-highlighted">
+          <h2 class="mb-2.5 flex items-center gap-2 text-sm font-semibold text-highlighted">
             전체 태그
             <span class="text-xs font-normal text-muted">{{ tagCounts.length }}개</span>
           </h2>
-          <nav aria-label="메모 태그" class="flex flex-wrap gap-2 lg:flex-col" data-testid="tags-filter-list">
+          <nav aria-label="메모 태그" class="flex flex-wrap gap-1.5 lg:flex-col lg:gap-1.5" data-testid="tags-filter-list">
             <NuxtLink
               to="/tags"
-              class="flex min-h-11 min-w-0 max-w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm transition-colors"
+              class="relative flex min-h-8 min-w-0 max-w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-sm transition-colors before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-0.5 lg:before:hidden"
               :class="!selectedTag ? 'border-primary/40 bg-primary/10 text-primary' : 'border-default bg-default text-default hover:bg-elevated'"
               :aria-current="!selectedTag ? 'true' : undefined"
               data-testid="tags-filter-all"
@@ -138,7 +138,7 @@ async function reload() {
               v-for="(entry, index) in tagCounts"
               :key="entry.tag.toLowerCase()"
               :to="{ path: '/tags', query: { tag: entry.tag } }"
-              class="flex min-h-11 min-w-0 max-w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm transition-colors"
+              class="relative flex min-h-8 min-w-0 max-w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-sm transition-colors before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-0.5 lg:before:hidden"
               :class="isSelected(entry.tag) ? 'border-primary/40 bg-primary/10 text-primary' : 'border-default bg-default text-default hover:bg-elevated'"
               :aria-current="isSelected(entry.tag) ? 'true' : undefined"
               :aria-label="`${entry.tag} 태그 메모 ${entry.count}개`"
@@ -151,19 +151,19 @@ async function reload() {
         </aside>
 
         <section class="min-w-0" aria-labelledby="tags-memos-title">
-          <h2 id="tags-memos-title" class="mb-3 flex min-w-0 items-center gap-2 text-sm font-semibold text-highlighted">
+          <h2 id="tags-memos-title" class="mb-2.5 flex min-w-0 items-center gap-2 text-sm font-semibold text-highlighted">
             <span class="truncate">{{ selectedLabel ? `#${selectedLabel}` : '태그가 있는 메모' }}</span>
             <span class="shrink-0 text-xs font-normal text-muted" data-testid="tags-memos-count">{{ items.length }}개</span>
           </h2>
           <div v-if="!items.length" class="flex flex-col items-start gap-3 py-10" data-testid="tags-memos-empty">
             <p class="text-sm text-muted">「{{ selectedLabel }}」 태그가 붙은 메모가 없습니다</p>
-            <UButton to="/tags" color="neutral" variant="outline" class="min-h-11" data-testid="tags-filter-reset">전체 태그 보기</UButton>
+            <UButton to="/tags" color="neutral" variant="outline" size="sm" class="relative h-9 px-3 before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-1 lg:before:hidden" data-testid="tags-filter-reset">전체 태그 보기</UButton>
           </div>
           <ul v-else class="flex flex-col divide-y divide-default" data-testid="tags-memo-list">
             <li v-for="(memo, index) in items" :key="memo.id">
               <NuxtLink
                 :to="memoPath(memo.id)"
-                class="flex min-h-11 min-w-0 items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-elevated"
+                class="flex min-w-0 items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-elevated"
                 :data-testid="`tags-memo-open-${index}`"
               >
                 <UIcon name="i-material-symbols-description-outline" class="size-5 shrink-0 text-dimmed" />

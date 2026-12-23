@@ -156,7 +156,7 @@ defineExpose({ show })
   <template v-if="mobileBar">
     <div
       v-if="target"
-      class="flex w-full items-center justify-between gap-2 border-b border-default bg-default px-3 py-1.5 lg:hidden"
+      class="flex w-full items-center justify-between gap-2 border-b border-default bg-default px-3 py-1 lg:hidden"
       data-testid="memo-block-properties-bar"
     >
       <span class="truncate text-xs font-medium text-muted">{{ title }}</span>
@@ -165,8 +165,8 @@ defineExpose({ show })
         :label="title"
         color="neutral"
         variant="outline"
-        size="sm"
-        class="min-h-11 shrink-0 justify-center px-3"
+        size="xs"
+        class="relative h-8 shrink-0 justify-center px-2.5 text-xs before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1"
         :disabled="disabled || !editor.isEditable"
         data-testid="memo-block-properties-open"
         @click="show"
@@ -180,39 +180,39 @@ defineExpose({ show })
       @update:open="onOpen"
     >
       <template #body>
-        <form class="space-y-4" :aria-labelledby="`${id}-title`" @submit.prevent="apply" @compositionstart="composing = true" @compositionend="composing = false">
+        <form class="space-y-3.5" :aria-labelledby="`${id}-title`" @submit.prevent="apply" @compositionstart="composing = true" @compositionend="composing = false">
           <template v-if="captured?.kind === 'image'">
             <div class="space-y-1">
               <label :for="`${id}-alt`" class="block text-sm font-medium">대체 텍스트</label>
-              <UInput :id="`${id}-alt`" v-model="altInput" name="image-alt" class="w-full" :ui="{ base: 'min-h-11' }" data-testid="memo-image-alt-input" @input="error = ''" />
+              <UInput :id="`${id}-alt`" v-model="altInput" name="image-alt" class="w-full" :ui="{ base: 'h-10' }" data-testid="memo-image-alt-input" @input="error = ''" />
             </div>
             <div class="space-y-1">
               <label :for="`${id}-caption`" class="block text-sm font-medium">이미지 제목</label>
-              <UInput :id="`${id}-caption`" v-model="titleInput" name="image-title" class="w-full" :ui="{ base: 'min-h-11' }" data-testid="memo-image-title-input" @input="error = ''" />
+              <UInput :id="`${id}-caption`" v-model="titleInput" name="image-title" class="w-full" :ui="{ base: 'h-10' }" data-testid="memo-image-title-input" @input="error = ''" />
               <p class="text-xs text-muted">이미지에 마우스를 올리면 표시되는 설명입니다.</p>
             </div>
             <div class="space-y-1">
               <label :for="`${id}-width`" class="block text-sm font-medium">가로 크기 (px)</label>
-              <UInput :id="`${id}-width`" v-model="widthInput" name="image-width" inputmode="numeric" autocomplete="off" :aria-describedby="`${id}-width-help ${id}-error`" :aria-invalid="!!error" class="w-full" :ui="{ base: 'min-h-11' }" data-testid="memo-image-width-input" @input="error = ''; sizeReset = false" />
+              <UInput :id="`${id}-width`" v-model="widthInput" name="image-width" inputmode="numeric" autocomplete="off" :aria-describedby="`${id}-width-help ${id}-error`" :aria-invalid="!!error" class="w-full" :ui="{ base: 'h-10' }" data-testid="memo-image-width-input" @input="error = ''; sizeReset = false" />
               <p :id="`${id}-width-help`" class="text-xs text-muted">1~10000px. 비우면 원래 크기로 표시합니다. 세로 비율은 유지됩니다.</p>
-              <UButton type="button" color="neutral" variant="outline" size="sm" class="min-h-11" data-testid="memo-image-size-reset" @click="widthInput = ''; sizeReset = true; error = ''">원래 크기</UButton>
+              <UButton type="button" color="neutral" variant="outline" size="xs" class="relative h-8 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1" data-testid="memo-image-size-reset" @click="widthInput = ''; sizeReset = true; error = ''">원래 크기</UButton>
             </div>
           </template>
           <template v-else-if="captured?.kind === 'code'">
             <div class="space-y-1">
               <label :for="`${id}-language`" class="block text-sm font-medium">코드 언어</label>
-              <select :id="`${id}-language`" v-model="languageInput" name="code-language" class="min-h-11 w-full rounded-md border border-default bg-default px-3 text-base text-default focus-visible:outline-2 focus-visible:outline-primary" data-testid="memo-code-language-select" @change="error = ''">
+              <select :id="`${id}-language`" v-model="languageInput" name="code-language" class="h-10 w-full rounded-md border border-default bg-default px-3 text-base text-default focus-visible:outline-2 focus-visible:outline-primary" data-testid="memo-code-language-select" @change="error = ''">
                 <option v-if="customLanguage" :value="customLanguage">{{ customLanguage }}</option>
                 <option v-for="language in languages" :key="language.value" :value="language.value">{{ language.label }}</option>
               </select>
             </div>
-            <UButton type="button" color="neutral" variant="outline" icon="i-material-symbols-content-copy-outline" class="min-h-11 w-full justify-center" :loading="copyState === 'copying'" data-testid="memo-code-copy" @click="copyCode">{{ copyState === 'copied' ? '복사됨' : '코드 복사' }}</UButton>
+            <UButton type="button" color="neutral" variant="outline" icon="i-material-symbols-content-copy-outline" class="h-10 w-full justify-center" :loading="copyState === 'copying'" data-testid="memo-code-copy" @click="copyCode">{{ copyState === 'copied' ? '복사됨' : '코드 복사' }}</UButton>
             <p v-if="copyState === 'copied'" role="status" class="text-xs text-muted">코드를 클립보드에 복사했습니다.</p>
           </template>
           <p v-if="error" :id="`${id}-error`" role="alert" class="text-sm text-error" data-testid="memo-block-properties-error">{{ error }}</p>
           <div class="flex justify-end gap-2 border-t border-default pt-3">
-            <UButton type="button" color="neutral" variant="outline" class="min-h-11 flex-1 justify-center" data-testid="memo-block-properties-cancel" @click="open = false">취소</UButton>
-            <UButton type="submit" class="min-h-11 flex-1 justify-center" :disabled="!captured || disabled" data-testid="memo-block-properties-apply">적용</UButton>
+            <UButton type="button" color="neutral" variant="outline" class="h-10 flex-1 justify-center" data-testid="memo-block-properties-cancel" @click="open = false">취소</UButton>
+            <UButton type="submit" class="h-10 flex-1 justify-center" :disabled="!captured || disabled" data-testid="memo-block-properties-apply">적용</UButton>
           </div>
         </form>
       </template>

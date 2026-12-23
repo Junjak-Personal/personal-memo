@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { MemoMeta } from '#shared/types/memo'
 import { groupByCreatedDay, layoutWeek, MAX_LANES, monthWeeks, scheduledOn, shiftMonth } from './month-layout'
 
-function memo(id: string, date: string | null, dateEnd: string | null = null, created: string | null = null): MemoMeta {
-  return { id, path: `${id}.md`, folder: '', title: id, created, updated: null, date, dateEnd, tags: [], done: null, priority: 'medium', public: false, unreadable: false }
+function memo(id: string, date: string | null, dateEnd: string | null = null, created: string | null = null, done: boolean | null = null): MemoMeta {
+  return { id, path: `${id}.md`, folder: done === null ? '' : '할 일', title: id, created, updated: null, date, dateEnd, tags: [], done, priority: 'medium', public: false, unreadable: false }
 }
 
 // 2026-10: 1일이 목요일, 31일이 토요일
@@ -62,8 +62,18 @@ describe('groupByCreatedDay · scheduledOn', () => {
     expect(days.get('2026-10-07')?.map((m) => m.id)).toEqual(['late', 'kst'])
   })
 
+  it('할 일(미완료·완료 모두)은 작성일 집계에서 제외하고 일반 메모만 남긴다', () => {
+    const days = groupByCreatedDay([
+      memo('plain', null, null, '2026-10-07T09:00:00+09:00', null),
+      memo('open-todo-dated', '2026-10-12', null, '2026-10-07T10:00:00+09:00', false),
+      memo('open-todo-undated', null, null, '2026-10-07T11:00:00+09:00', false),
+      memo('done-todo', '2026-10-07', null, '2026-10-07T12:00:00+09:00', true),
+    ])
+    expect(days.get('2026-10-07')?.map((m) => m.id)).toEqual(['plain'])
+  })
+
   it('그날에 걸친 일정 — 끝 날짜 포함', () => {
-    const memos = [memo('a', '2026-10-20', '2026-10-22'), memo('b', '2026-10-22'), memo('c', '2026-10-23')]
+    const memos = [memo('a', '2026-10-20', '2026-10-22', null, false), memo('b', '2026-10-22', null, null, false), memo('c', '2026-10-23', null, null, false)]
     expect(scheduledOn('2026-10-22', memos).map((m) => m.id)).toEqual(['a', 'b'])
   })
 })

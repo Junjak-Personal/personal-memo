@@ -31,13 +31,13 @@ async function toggle(memo: MemoMeta) {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+  <div class="flex w-full min-w-0 flex-col gap-3 px-3.5 pt-2.5 pb-4 sm:gap-6 sm:p-6">
     <Teleport to="#app-header-title" defer>완료 목록</Teleport>
     <Teleport to="#app-header-actions" defer>
       <span class="text-sm text-muted" data-testid="todo-done-count">{{ doneCount }}개 끝냄</span>
     </Teleport>
 
-    <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-2.5 sm:gap-4">
       <p class="text-xs text-muted">체크를 풀면 「할 일」로 돌아갑니다.</p>
 
       <p v-if="error" class="py-20 text-center text-error">{{ error }}</p>
@@ -46,8 +46,11 @@ async function toggle(memo: MemoMeta) {
         끝낸 할 일이 없습니다
       </div>
       <ul v-else class="flex flex-col divide-y divide-default" data-testid="todo-done-list">
-        <li v-for="memo in items" :key="memo.id" class="flex min-h-14 items-center gap-2 py-1.5" :data-testid="`todo-done-item-${memo.id}`">
-          <span class="-ms-2.5 flex size-11 shrink-0 items-center justify-center">
+        <li v-for="memo in items" :key="memo.id" class="flex items-center gap-2 py-2 sm:gap-3 sm:py-2.5" :data-testid="`todo-done-item-${memo.id}`">
+          <span
+            class="-ms-1.5 flex size-9 shrink-0 items-center justify-center sm:ms-0 sm:size-auto"
+            @click.self="!todo.pending.value.includes(memo.id) && toggle(memo)"
+          >
             <UCheckbox
               :model-value="memo.done === true"
               :disabled="todo.pending.value.includes(memo.id)"
@@ -57,7 +60,7 @@ async function toggle(memo: MemoMeta) {
               @update:model-value="toggle(memo)"
             />
           </span>
-          <NuxtLink :to="memoPath(memo.id)" class="flex min-h-11 min-w-0 flex-1 flex-col justify-center">
+          <NuxtLink :to="memoPath(memo.id)" class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
             <p class="truncate" :class="memo.done ? 'text-muted line-through' : 'font-medium'">{{ memo.title || '제목 없음' }}</p>
             <p v-if="memo.date || memo.folder !== TODO_FOLDER" class="truncate text-xs text-muted">
               <span v-if="memo.date">{{ dateLabel(memo) }}</span>

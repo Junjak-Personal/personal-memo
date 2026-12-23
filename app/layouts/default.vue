@@ -25,7 +25,7 @@ const contextActive = computed(() => header.mode.value !== 'normal')
             >
               <!-- 폰에서 목록을 여는 버튼 — PC 의 펼치기와 같은 » (≡ 대신, 2026-10-15 사용자 요청) -->
               <template #toggle>
-                <UDashboardSidebarToggle icon="i-lucide-chevrons-right" class="size-11 shrink-0 justify-center" data-testid="app-sidebar-toggle" />
+                <UDashboardSidebarToggle icon="i-lucide-chevrons-right" class="relative size-9 shrink-0 justify-center before:content-[''] before:absolute before:-inset-1" data-testid="app-sidebar-toggle" />
               </template>
               <template #leading>
                 <UDashboardSidebarCollapse data-testid="app-sidebar-collapse" />

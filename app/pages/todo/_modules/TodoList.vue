@@ -66,7 +66,7 @@ async function toggle(memo: MemoMeta) {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+  <div class="flex w-full min-w-0 flex-col gap-3 px-3.5 pt-2.5 pb-4 sm:gap-6 sm:p-6">
     <Teleport to="#app-header-title" defer>할 일</Teleport>
     <Teleport to="#app-header-actions" defer>
       <span class="hidden text-sm text-muted sm:inline" data-testid="todo-open-count">{{ openCount }}개 남음</span>
@@ -76,30 +76,35 @@ async function toggle(memo: MemoMeta) {
         variant="ghost"
         size="sm"
         icon="i-material-symbols-task-alt"
-        class="min-h-11 shrink-0 px-2.5 lg:min-h-8"
+        class="relative h-8 shrink-0 px-2 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
         data-testid="todo-done-link"
       >
         완료 목록
       </UButton>
     </Teleport>
 
-    <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div class="flex items-center justify-between text-xs text-muted sm:hidden">
-        <span>남은 할 일 {{ openCount }}개</span>
-      </div>
-      <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="add">
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-2.5 sm:gap-4">
+      <form class="flex flex-col gap-1.5 sm:flex-row sm:gap-2" @submit.prevent="add">
         <UInput
           v-model="titleInput"
           icon="i-material-symbols-add-task"
           placeholder="할 일 추가"
           :maxlength="200"
-          :ui="{ base: 'h-11 sm:h-9' }"
+          :ui="{ base: 'h-9' }"
           class="w-full sm:flex-1"
           data-testid="todo-add-input"
         />
-        <div class="flex items-center gap-2 sm:contents">
+        <div class="flex items-center gap-1.5 sm:contents">
           <MemoDatePicker :date="newDate" :date-end="newDateEnd" size="md" test-id="todo-date" @change="onNewDate" />
-          <UButton type="submit" :loading="adding" :disabled="!titleInput.trim()" class="min-h-11 flex-1 justify-center sm:min-h-0 sm:flex-initial" data-testid="todo-add-button">추가</UButton>
+          <UButton
+            type="submit"
+            :loading="adding"
+            :disabled="!titleInput.trim()"
+            class="relative h-9 flex-1 justify-center before:content-[''] before:absolute before:-inset-y-1 before:-inset-x-0.5 sm:h-auto sm:flex-initial sm:before:hidden"
+            data-testid="todo-add-button"
+          >
+            추가
+          </UButton>
         </div>
       </form>
 
@@ -108,32 +113,38 @@ async function toggle(memo: MemoMeta) {
         <UIcon name="i-material-symbols-task-alt" class="size-10 text-dimmed" />
         남은 할 일이 없습니다
       </div>
-      <ul v-else class="flex flex-col divide-y divide-default" data-testid="todo-list">
-        <li v-for="memo in items" :key="memo.id" class="flex min-h-14 items-center gap-2 py-1.5" :data-testid="`todo-item-${memo.id}`">
-          <span class="-ms-2.5 flex size-11 shrink-0 items-center justify-center">
-            <UCheckbox
-              :model-value="memo.done === true"
-              :disabled="todo.pending.value.includes(memo.id)"
-              :aria-label="memo.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
-              size="lg"
-              data-testid="todo-check"
-              @update:model-value="toggle(memo)"
+      <div v-else class="flex flex-col gap-1">
+        <p class="text-xs text-muted sm:hidden">남은 할 일 {{ openCount }}개</p>
+        <ul class="flex flex-col divide-y divide-default" data-testid="todo-list">
+          <li v-for="memo in items" :key="memo.id" class="flex items-center gap-2 py-2 sm:gap-3 sm:py-2.5" :data-testid="`todo-item-${memo.id}`">
+            <span
+              class="-ms-1.5 flex size-9 shrink-0 items-center justify-center sm:ms-0 sm:size-auto"
+              @click.self="!todo.pending.value.includes(memo.id) && toggle(memo)"
+            >
+              <UCheckbox
+                :model-value="memo.done === true"
+                :disabled="todo.pending.value.includes(memo.id)"
+                :aria-label="memo.done ? '안 끝난 것으로 되돌리기' : '끝냄'"
+                size="lg"
+                data-testid="todo-check"
+                @update:model-value="toggle(memo)"
+              />
+            </span>
+            <NuxtLink :to="memoPath(memo.id)" class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+              <p class="truncate" :class="memo.done ? 'text-muted line-through' : 'font-medium'">{{ memo.title || '제목 없음' }}</p>
+              <p v-if="memo.date" class="truncate text-xs text-muted">
+                <span :class="overdue(memo) && 'text-error'">{{ dateLabel(memo) }}</span>
+              </p>
+            </NuxtLink>
+            <TodoPriorityMenu
+              :priority="memo.priority"
+              :disabled="memo.done === true || todo.pending.value.includes(memo.id)"
+              test-id="todo-priority"
+              @pick="todo.setPriority(memo.id, $event)"
             />
-          </span>
-          <NuxtLink :to="memoPath(memo.id)" class="flex min-h-11 min-w-0 flex-1 flex-col justify-center">
-            <p class="truncate" :class="memo.done ? 'text-muted line-through' : 'font-medium'">{{ memo.title || '제목 없음' }}</p>
-            <p v-if="memo.date" class="truncate text-xs text-muted">
-              <span :class="overdue(memo) && 'text-error'">{{ dateLabel(memo) }}</span>
-            </p>
-          </NuxtLink>
-          <TodoPriorityMenu
-            :priority="memo.priority"
-            :disabled="memo.done === true || todo.pending.value.includes(memo.id)"
-            test-id="todo-priority"
-            @pick="todo.setPriority(memo.id, $event)"
-          />
-        </li>
-      </ul>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 </template>

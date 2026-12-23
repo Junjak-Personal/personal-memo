@@ -31,7 +31,7 @@ function linkOf(memo: MemoMeta) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 p-4" data-testid="calendar-day-list">
+  <div class="flex flex-col gap-3 p-3.5 sm:gap-4 sm:p-4" data-testid="calendar-day-list">
     <h2 class="text-sm font-semibold text-highlighted">{{ dayFormat.format(local(day)) }}</h2>
 
     <section v-if="scheduled.length" class="flex flex-col gap-1">

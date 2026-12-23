@@ -170,9 +170,9 @@ export const toolbarItems: (EditorToolbarItem<Handlers> & { 'data-testid'?: stri
   ],
 ]
 
-const MOBILE_BTN = 'size-11 justify-center'
+const MOBILE_BTN = 'size-9 justify-center'
 
-/** 모바일 웹 전용 7버튼 툴바 — 삽입 5종을 [+ 넣기] 하나로 묶어 375px에서도 44px 터치 타깃과 무스크롤을 보장한다 */
+/** 모바일 웹 전용 7버튼 툴바 — 삽입 5종을 [+ 넣기] 하나로 묶어 375px에서도 슬림하게 무스크롤을 보장한다 */
 export const mobileToolbarItems: TestableToolbarItem[][] = [
   [
     {
@@ -181,7 +181,7 @@ export const mobileToolbarItems: TestableToolbarItem[][] = [
       'data-testid': 'memo-mobile-insert-menu',
       class: MOBILE_BTN,
       content: { align: 'start' },
-      ui: { item: 'min-h-11' },
+      ui: { item: 'min-h-10' },
       items: [
         [
           { kind: 'imageUpload', label: '이미지', icon: 'i-material-symbols-image-outline' },
@@ -203,7 +203,7 @@ export const mobileToolbarItems: TestableToolbarItem[][] = [
       'data-testid': 'memo-mobile-heading-menu',
       class: MOBILE_BTN,
       content: { align: 'start' },
-      ui: { item: 'min-h-11' },
+      ui: { item: 'min-h-10' },
       items: [
         [
           { kind: 'paragraph', label: '본문', icon: 'i-material-symbols-format-paragraph' },

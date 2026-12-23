@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { compareDoneTodos, compareOpenTodos, doneInFolder, isScheduled } from './todo'
+import { compareDoneTodos, compareOpenTodos, doneInFolder, isScheduled, isTodo } from './todo'
+
+describe('isTodo — 할 일 여부', () => {
+  it('done 이 boolean 이면 할 일, null 이면 일반 메모다', () => {
+    expect(isTodo({ done: false })).toBe(true)
+    expect(isTodo({ done: true })).toBe(true)
+    expect(isTodo({ done: null })).toBe(false)
+  })
+})
 
 describe('isScheduled — 캘린더에 일정으로 보이는가', () => {
   it('날짜가 있는 미완료 할 일만, 일반 메모는 날짜가 있어도 제외한다', () => {

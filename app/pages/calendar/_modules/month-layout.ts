@@ -6,6 +6,7 @@
  */
 import type { MemoMeta } from '#shared/types/memo'
 import { addDays, kstDay, weekdayOf } from '#shared/utils/memo-date'
+import { isTodo } from '#shared/utils/todo'
 
 /** 한 주에 보이는 막대 줄 수. 넘치면 그 날 칸에 「+N」 */
 export const MAX_LANES = 3
@@ -91,10 +92,11 @@ export function layoutWeek(days: string[], memos: MemoMeta[]): WeekLayout {
   return { days, bars: placed.filter((b) => b.lane < MAX_LANES), hidden }
 }
 
-/** 만든 날(KST) → 메모들 */
+/** 만든 날(KST) → 일반 메모들 (할 일은 작성일 기준 점·목록에서 제외한다) */
 export function groupByCreatedDay(memos: MemoMeta[]) {
   const out = new Map<string, MemoMeta[]>()
   for (const memo of memos) {
+    if (isTodo(memo)) continue
     const day = memo.created ? kstDay(memo.created) : null
     if (!day) continue
     out.set(day, [...(out.get(day) ?? []), memo])

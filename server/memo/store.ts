@@ -30,7 +30,7 @@ import type {
 import { isRelativeSrc, normalizePath } from '../../shared/utils/asset-path'
 import { isDateString, kstDay, nowKst } from '../../shared/utils/memo-date'
 import { hasTag, parseSearchQuery } from '../../shared/utils/tags'
-import { doneInFolder, isScheduled, TODO_FOLDER } from '../../shared/utils/todo'
+import { doneInFolder, isScheduled, isTodo, TODO_FOLDER } from '../../shared/utils/todo'
 import { DAY_MS, TRASH_RETENTION_DAYS } from '../../shared/utils/trash'
 import { isUlid, ulid } from '../../shared/utils/ulid'
 import { extractMemoLinkIds } from '../../shared/utils/memo-links'
@@ -315,8 +315,9 @@ export class MemoStore {
       for (const entry of this.index.active.values()) {
         const meta = this.index.meta(entry)
         const day = meta.created ? kstDay(meta.created) : null
-        if (day && day >= from && day <= to) created.push(meta)
-        // 일반 메모와 끝난 할 일은 일정이 아니다 — 「이날 만든 메모」에는 남는다
+        // 할 일은 지정된 일정(date)으로만 캘린더에 표시하고, 작성일(created) 목록·점에서는 제외한다
+        if (day && !isTodo(meta) && day >= from && day <= to) created.push(meta)
+        // 일반 메모와 끝난 할 일은 일정이 아니다
         if (isScheduled(meta) && meta.date <= to && (meta.dateEnd ?? meta.date) >= from) scheduled.push(meta)
       }
       return { created, scheduled }

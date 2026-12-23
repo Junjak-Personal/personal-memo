@@ -125,10 +125,10 @@ defineExpose({ show, close })
     :ui="{ body: 'pb-[calc(1rem+env(safe-area-inset-bottom))]' }"
   >
     <template #body>
-      <div class="space-y-3" data-testid="memo-outline">
+      <div class="space-y-2.5" data-testid="memo-outline">
         <div class="flex items-center justify-between gap-2 border-b border-default pb-2">
           <span class="text-xs text-muted">제목 {{ entries.length }}개</span>
-          <UButton color="neutral" variant="outline" size="sm" class="min-h-11 px-3" :disabled="!collapsed.size" @click="expandAll">모두 펼치기</UButton>
+          <UButton color="neutral" variant="outline" size="xs" class="relative h-8 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1" :disabled="!collapsed.size" @click="expandAll">모두 펼치기</UButton>
         </div>
         <nav aria-label="문서 목차" class="max-h-[55dvh] space-y-0.5 overflow-y-auto">
           <div v-for="entry in entries" :key="entry.pos" class="flex items-center gap-1" :style="{ paddingInlineStart: `${Math.min(entry.level - 1, 5) * 12}px` }">
@@ -136,7 +136,7 @@ defineExpose({ show, close })
               :icon="collapsed.has(entry.pos) ? 'i-material-symbols-chevron-right' : 'i-material-symbols-expand-more'"
               color="neutral"
               variant="ghost"
-              class="size-11 shrink-0 justify-center"
+              class="size-9 shrink-0 justify-center"
               :disabled="disabled || entry.from === entry.to"
               :aria-label="`${entry.title} ${collapsed.has(entry.pos) ? '펼치기' : '접기'}`"
               :aria-expanded="!collapsed.has(entry.pos)"
@@ -146,7 +146,7 @@ defineExpose({ show, close })
             <UButton
               color="neutral"
               variant="ghost"
-              class="min-h-11 min-w-0 flex-1 justify-start"
+              class="min-h-10 min-w-0 flex-1 justify-start"
               :aria-label="`${entry.title} 위치로 이동`"
               data-testid="memo-outline-jump"
               @click="jump(entry)"

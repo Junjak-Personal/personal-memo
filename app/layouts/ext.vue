@@ -112,7 +112,7 @@ function ancestorKeys(nodes: TreeItem[], path: string): string[] {
       data-testid="ext-navigation"
     >
       <template #toggle="{ toggle }">
-        <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" class="size-11 shrink-0 justify-center" aria-label="공개 목록 닫기" data-testid="ext-navigation-close" @click="toggle" />
+        <UButton icon="i-lucide-chevrons-left" color="neutral" variant="ghost" class="size-9 shrink-0 justify-center" aria-label="공개 목록 닫기" data-testid="ext-navigation-close" @click="toggle" />
       </template>
       <template #header>
         <div class="flex w-full items-center gap-1.5" data-testid="ext-brand">
@@ -169,7 +169,7 @@ function ancestorKeys(nodes: TreeItem[], path: string): string[] {
       <template #header>
         <UDashboardNavbar :ui="{ center: 'flex min-w-0 flex-1' }">
           <template #toggle>
-            <UDashboardSidebarToggle icon="i-lucide-chevrons-right" class="size-11 justify-center" aria-label="공개 목록 열기" data-testid="ext-navigation-open" />
+            <UDashboardSidebarToggle icon="i-lucide-chevrons-right" class="relative size-9 justify-center before:content-[''] before:absolute before:-inset-1" aria-label="공개 목록 열기" data-testid="ext-navigation-open" />
           </template>
           <template #leading>
             <UDashboardSidebarCollapse data-testid="ext-navigation-collapse" />
@@ -188,7 +188,7 @@ function ancestorKeys(nodes: TreeItem[], path: string): string[] {
             aria-label="공개 메모 제목 검색"
             :loading="status === 'pending'"
             :disabled="status === 'pending' || !!error"
-            :ui="{ base: 'h-11 lg:h-9', item: 'min-h-11 lg:min-h-0', itemLabel: 'truncate' }"
+            :ui="{ base: 'h-9', item: 'min-h-10 lg:min-h-0', itemLabel: 'truncate' }"
             class="w-full min-w-0"
             data-testid="ext-search-input"
             @update:model-value="selectSearchMemo"

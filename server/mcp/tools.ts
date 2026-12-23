@@ -167,7 +167,7 @@ export function buildMcpServer(deps: McpDeps) {
     'calendar',
     {
       title: '캘린더',
-      description: '기간(둘 다 포함, YYYY-MM-DD) 안에 일정이 걸친 미완료 할 일(scheduled)과 그 기간에 만든 메모(created). 일반 메모와 끝낸 할 일은 일정에서 빠진다.',
+      description: '기간(둘 다 포함, YYYY-MM-DD) 안에 일정이 걸친 미완료 할 일(scheduled)과 그 기간에 만든 일반 메모(created). 일반 메모와 끝낸 할 일은 일정에서 빠지고, 할 일은 created에서 빠진다.',
       inputSchema: { from: dateString, to: dateString },
       annotations: { readOnlyHint: true },
     },

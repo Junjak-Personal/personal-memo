@@ -58,14 +58,15 @@ async function emptyTrash() {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 p-4 sm:gap-6 sm:p-6">
+  <div class="flex w-full min-w-0 flex-col gap-3 px-3.5 py-3 sm:gap-6 sm:p-6">
     <Teleport to="#app-header-title" defer>휴지통</Teleport>
     <Teleport to="#app-header-actions" defer>
       <UButton
         color="error"
         variant="outline"
+        size="sm"
         icon="i-material-symbols-delete-forever-outline"
-        class="min-h-11 lg:min-h-8"
+        class="relative h-8 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
         :disabled="!items?.length"
         data-testid="trash-empty-button"
         @click="confirmOpen = true"
@@ -84,7 +85,7 @@ async function emptyTrash() {
         휴지통에 들어간 지 {{ TRASH_RETENTION_DAYS }}일이 지난 메모는 자동으로 지워집니다.
       </p>
       <ul class="mx-auto flex w-full max-w-3xl flex-col divide-y divide-default" data-testid="trash-list">
-        <li v-for="item in items" :key="item.path" class="flex items-center gap-3 py-3">
+        <li v-for="item in items" :key="item.path" class="flex items-center gap-2.5 py-2.5 sm:gap-3 sm:py-3">
           <UIcon name="i-material-symbols-description-outline" class="size-5 shrink-0 text-dimmed" />
           <div class="min-w-0 flex-1">
             <p class="truncate font-medium">{{ item.title || '제목 없음' }}</p>
@@ -98,7 +99,7 @@ async function emptyTrash() {
             variant="outline"
             size="sm"
             icon="i-material-symbols-restore-from-trash-outline"
-            class="min-h-11 shrink-0 lg:min-h-8"
+            class="relative h-8 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
             :loading="restoring === item.path"
             data-testid="trash-restore-button"
             @click="restore(item)"

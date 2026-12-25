@@ -58,6 +58,7 @@ export default defineEventHandler(async (event) => {
   const id = grants.createRequest({
     clientId: client.clientId,
     clientHost: client.host,
+    ...(client.clientName ? { clientName: client.clientName } : {}),
     redirectUri,
     state,
     codeChallenge: challenge,

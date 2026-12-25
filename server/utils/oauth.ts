@@ -44,7 +44,7 @@ export function oauthUrls(event: H3Event) {
   }
 }
 
-/** 허용한 클라이언트 신원 문서의 출처 — 기본 claude.ai (웹·폰·Desktop·Claude Code)·chatgpt.com */
+/** 허용한 클라이언트 신원 문서의 출처 — 기본 claude.ai (웹·폰·Desktop·Claude Code)·chatgpt.com·orca.dev */
 export function clientOrigins() {
   // runtimeConfig.oauth 는 nuxt-auth-utils 가 쓰는 자리라 mcp 아래에 둔다
   const { mcp } = useRuntimeConfig()

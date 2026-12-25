@@ -1,12 +1,18 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildMcpServer } from '../mcp/tools'
+import { MemoStore } from '../memo/store'
 import { clearClientCache, isAllowedClientId, loadClient, redirectAllowed, verifyPkce } from './client'
 import { ACCESS_TTL_S, OAuthGrants, REFRESH_TTL_MS } from './grants'
 
 const ORIGINS = ['https://claude.ai']
+const DEFAULT_ORIGINS = ['https://claude.ai', 'https://chatgpt.com', 'https://orca.dev']
 const CLAUDE_CODE = 'https://claude.ai/oauth/claude-code-client-metadata'
+const ORCA = 'https://orca.dev/docs/oauth/client-metadata.json'
 const RESOURCE = 'https://memo.example.com/mcp'
 // RFC 7636 부록 B
 const VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
@@ -19,12 +25,58 @@ function jsonFetch(body: unknown, status = 200) {
 describe('클라이언트 확인 (Client ID Metadata Document)', () => {
   beforeEach(() => clearClientCache())
 
-  it('허용한 출처의 HTTPS 문서만', () => {
+  it('허용한 출처의 HTTPS 문서만 — 비-HTTPS·사설 IP·SSRF·fragment·userinfo·dot-segment 차단', () => {
     expect(isAllowedClientId(CLAUDE_CODE, ORIGINS)).toBe(true)
-    expect(isAllowedClientId('https://evil.example/oauth/x', ORIGINS)).toBe(false)
-    expect(isAllowedClientId('http://claude.ai/oauth/x', ORIGINS)).toBe(false)
-    expect(isAllowedClientId('https://claude.ai/', ORIGINS)).toBe(false)
-    expect(isAllowedClientId('not a url', ORIGINS)).toBe(false)
+    expect(isAllowedClientId(ORCA, DEFAULT_ORIGINS)).toBe(true)
+    expect(isAllowedClientId('https://evil.example/oauth/x', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('http://claude.ai/oauth/x', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('http://orca.dev/docs/oauth/client-metadata.json', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('http://evil.example/oauth/x', ['http://evil.example'])).toBe(false)
+    expect(isAllowedClientId('https://claude.ai/', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://orca.dev/', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://orca.dev/docs/oauth/client-metadata.json#frag', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://orca.dev/docs/oauth/client-metadata.json#', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://user:pass@orca.dev/docs/oauth/client-metadata.json', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://@orca.dev/docs/oauth/client-metadata.json', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://orca.dev/docs/../oauth/client-metadata.json', DEFAULT_ORIGINS)).toBe(false)
+    expect(isAllowedClientId('https://orca.dev/./docs/oauth/client-metadata.json', DEFAULT_ORIGINS)).toBe(false)
+    for (const ssrf of [
+      'http://127.0.0.1/meta.json',
+      'https://127.0.0.1/meta.json',
+      'https://[::1]/meta.json',
+      'https://localhost/meta.json',
+      'https://10.0.0.1/meta.json',
+      'https://169.254.169.254/latest/meta-data',
+      'https://192.168.1.1/meta.json',
+    ]) {
+      expect(isAllowedClientId(ssrf, DEFAULT_ORIGINS)).toBe(false)
+    }
+    expect(isAllowedClientId('not a url', DEFAULT_ORIGINS)).toBe(false)
+  })
+
+  it('Orca 신원 문서(CIMD) — client_name 정제·redirect: error 강제·루프백 리다이렉트 허용', async () => {
+    const fetch = jsonFetch({
+      client_id: ORCA,
+      client_name: 'Orca',
+      client_uri: 'https://orca.dev',
+      application_type: 'native',
+      redirect_uris: ['http://127.0.0.1/callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    })
+    const client = await loadClient(ORCA, { origins: DEFAULT_ORIGINS, fetch })
+    expect(client).toEqual({
+      clientId: ORCA,
+      host: 'orca.dev',
+      clientName: 'Orca',
+      redirectUris: ['http://127.0.0.1/callback'],
+    })
+    expect(fetch).toHaveBeenCalledWith(ORCA, expect.objectContaining({ redirect: 'error' }))
+    expect(redirectAllowed('http://127.0.0.1:54321/callback', client.redirectUris)).toBe(true)
+    expect(redirectAllowed('http://127.0.0.1/callback', client.redirectUris)).toBe(true)
+    expect(redirectAllowed('http://127.0.0.1:54321/other', client.redirectUris)).toBe(false)
+    expect(redirectAllowed('http://localhost:54321/callback', client.redirectUris)).toBe(false)
   })
 
   it('문서를 읽어 돌아갈 주소를 얻는다', async () => {
@@ -61,6 +113,8 @@ describe('클라이언트 확인 (Client ID Metadata Document)', () => {
       loadClient(CLAUDE_CODE, { origins: ORIGINS, fetch: jsonFetch({ client_id: CLAUDE_CODE, redirect_uris: ['x'], token_endpoint_auth_method: 'client_secret_basic' }) }),
     ).rejects.toThrow('공개 클라이언트')
     clearClientCache()
+    await expect(loadClient(CLAUDE_CODE, { origins: ORIGINS, fetch: jsonFetch(['not-an-object']) })).rejects.toThrow('모양이 다릅니다')
+    clearClientCache()
     await expect(loadClient(CLAUDE_CODE, { origins: ORIGINS, fetch: jsonFetch({}, 404) })).rejects.toThrow('읽지 못했습니다')
   })
 
@@ -90,12 +144,27 @@ describe('클라이언트 확인 (Client ID Metadata Document)', () => {
     await expect(loadClient(CLAUDE_CODE, { origins: ORIGINS, fetch: declared })).rejects.toThrow('너무 큽니다')
   })
 
-  it('돌아갈 주소: 정확히 같아야 하고, 루프백만 포트를 보지 않는다', () => {
-    const registered = ['https://claude.ai/api/mcp/auth_callback', 'http://localhost/callback', 'http://127.0.0.1/callback']
+  it('돌아갈 주소: 정확히 같아야 하고, 포트가 없는 루프백만 임의 포트를 허용한다 (RFC 8252 §7.3)', () => {
+    const registered = [
+      'https://claude.ai/api/mcp/auth_callback',
+      'http://localhost/callback',
+      'http://127.0.0.1/callback',
+      'http://[::1]/callback',
+      'http://127.0.0.1:8080/fixed',
+    ]
     expect(redirectAllowed('https://claude.ai/api/mcp/auth_callback', registered)).toBe(true)
     expect(redirectAllowed('http://localhost:3118/callback', registered)).toBe(true)
     expect(redirectAllowed('http://127.0.0.1:51234/callback', registered)).toBe(true)
+    expect(redirectAllowed('http://[::1]:54321/callback', registered)).toBe(true)
+    expect(redirectAllowed('http://127.0.0.1:8080/fixed', registered)).toBe(true)
+    expect(redirectAllowed('http://127.0.0.1:9999/fixed', registered)).toBe(false)
+    expect(redirectAllowed('http://127.0.0.1:0/callback', registered)).toBe(false)
     expect(redirectAllowed('http://localhost:3118/other', registered)).toBe(false)
+    expect(redirectAllowed('http://127.0.0.1:51234/callback?extra=1', registered)).toBe(false)
+    expect(redirectAllowed('http://127.0.0.1:51234/callback#frag', registered)).toBe(false)
+    expect(redirectAllowed('http://evil@127.0.0.1:51234/callback', registered)).toBe(false)
+    expect(redirectAllowed('https://127.0.0.1:51234/callback', registered)).toBe(false)
+    expect(redirectAllowed('https://claude.ai/api/mcp/auth_callback#frag', registered)).toBe(false)
     expect(redirectAllowed('https://claude.ai:8443/api/mcp/auth_callback', registered)).toBe(false)
     expect(redirectAllowed('https://evil.example/api/mcp/auth_callback', registered)).toBe(false)
     expect(redirectAllowed('http://localhost.evil.example:3118/callback', registered)).toBe(false)
@@ -207,5 +276,117 @@ describe('승인·토큰 (OAuthGrants)', () => {
     expect(reloaded.verifyAccess(tokens.access_token, RESOURCE)).not.toBeNull()
     await expect(reloaded.refresh({ refreshToken: tokens.refresh_token, clientId: CLAUDE_CODE, resource: RESOURCE })).resolves.toMatchObject({ token_type: 'Bearer' })
     for (const file of ['key', 'grants.json']) expect((await stat(join(dir, 'oauth', file))).mode & 0o777).toBe(0o600)
+  })
+
+  it('Orca CIMD 전 흐름: 임시 포트 승인 → 정확한 redirect_uri 토큰 교환 → 갱신 → MCP 요청 → 목록 표시 및 연결 해제', async () => {
+    clearClientCache()
+    const orcaFetch = jsonFetch({
+      client_id: ORCA,
+      client_name: 'Orca',
+      client_uri: 'https://orca.dev',
+      application_type: 'native',
+      redirect_uris: ['http://127.0.0.1/callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    })
+    const client = await loadClient(ORCA, { origins: DEFAULT_ORIGINS, fetch: orcaFetch })
+    const redirectUri = 'http://127.0.0.1:54321/callback'
+    expect(redirectAllowed(redirectUri, client.redirectUris)).toBe(true)
+
+    const reqId = grants.createRequest({
+      clientId: client.clientId,
+      clientHost: client.host,
+      clientName: client.clientName,
+      redirectUri,
+      state: 'orca-state',
+      codeChallenge: CHALLENGE,
+      scope: 'memo',
+      resource: RESOURCE,
+    })
+    expect(grants.getRequest(reqId)).toMatchObject({ clientHost: 'orca.dev', clientName: 'Orca', redirectUri })
+
+    // 토큰 교환 시 승인 때와 다른 포트(또는 포트 없는 원형 URI)로 보내면 반드시 실패
+    const wrongPortApproved = grants.approve(reqId)!
+    await expect(
+      grants.exchangeCode({
+        code: wrongPortApproved.code,
+        clientId: ORCA,
+        redirectUri: 'http://127.0.0.1/callback',
+        codeVerifier: VERIFIER,
+        resource: RESOURCE,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_grant' })
+
+    // 정상 승인 → 코드 교환 → 접근 토큰 검증 → 갱신
+    const reqId2 = grants.createRequest({
+      clientId: client.clientId,
+      clientHost: client.host,
+      clientName: client.clientName,
+      redirectUri,
+      state: 'orca-state-2',
+      codeChallenge: CHALLENGE,
+      scope: 'memo',
+      resource: RESOURCE,
+    })
+    const approved = grants.approve(reqId2)!
+    const issued = await grants.exchangeCode({
+      code: approved.code,
+      clientId: ORCA,
+      redirectUri,
+      codeVerifier: VERIFIER,
+      resource: RESOURCE,
+    })
+    const claims = grants.verifyAccess(issued.access_token, RESOURCE)
+    expect(claims).toMatchObject({ cid: ORCA, scope: 'memo', aud: RESOURCE })
+
+    const refreshed = await grants.refresh({ refreshToken: issued.refresh_token, clientId: ORCA, resource: RESOURCE })
+    const refreshedClaims = grants.verifyAccess(refreshed.access_token, RESOURCE)
+    expect(refreshedClaims).toMatchObject({ cid: ORCA, fam: claims!.fam })
+
+    // MCP 서버 호출 검증
+    await mkdir(join(dir, 'memos'))
+    const store = new MemoStore(join(dir, 'memos'))
+    await store.init()
+    const mcpServer = buildMcpServer({ store, issuer: 'https://memo.example.com', client: new URL(refreshedClaims!.cid).host })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const mcpClient = new Client({ name: 'orca-test', version: '1.0.0' })
+    await Promise.all([mcpServer.connect(a), mcpClient.connect(b)])
+    const created = await mcpClient.callTool({ name: 'create_memo', arguments: { title: 'Orca 연동 메모', content: '본문\n' } })
+    expect(created.isError).not.toBe(true)
+    const listed = await mcpClient.callTool({ name: 'list_memos', arguments: {} })
+    const listedText = (listed.content as { type: string; text: string }[])[0]?.text ?? ''
+    expect(JSON.parse(listedText).memos.map((m: { title: string }) => m.title)).toEqual(['Orca 연동 메모'])
+    await mcpClient.close()
+
+    // /ai 연결 목록에 Orca (orca.dev) 표시 및 연결 해제
+    const conns = grants.connections()
+    expect(conns).toHaveLength(1)
+    expect(conns[0]).toMatchObject({ id: claims!.fam, clientHost: 'orca.dev', clientName: 'Orca' })
+
+    // 서버 재시작 후에도 clientName 보존
+    const reloaded = new OAuthGrants(join(dir, 'oauth'), () => now)
+    await reloaded.init()
+    expect(reloaded.connections()[0]).toMatchObject({ id: claims!.fam, clientHost: 'orca.dev', clientName: 'Orca' })
+
+    // 연결 해제 시 접근 토큰·갱신 토큰 모두 즉시 무효
+    await reloaded.revoke(claims!.fam)
+    expect(reloaded.connections()).toEqual([])
+    expect(reloaded.verifyAccess(refreshed.access_token, RESOURCE)).toBeNull()
+    await expect(reloaded.refresh({ refreshToken: refreshed.refresh_token, clientId: ORCA, resource: RESOURCE })).rejects.toMatchObject({ code: 'invalid_grant' })
+  })
+
+  it('기존 grants.json 에 clientName 이 없는 연결도 호환 로드한다', async () => {
+    const tokens = await connect()
+    const grantsPath = join(dir, 'oauth', 'grants.json')
+    const raw = JSON.parse(await readFile(grantsPath, 'utf8'))
+    for (const family of Object.values(raw.families) as Record<string, unknown>[]) delete family.clientName
+    await writeFile(grantsPath, JSON.stringify(raw), { mode: 0o600 })
+
+    const reloaded = new OAuthGrants(join(dir, 'oauth'), () => now)
+    await reloaded.init()
+    expect(reloaded.verifyAccess(tokens.access_token, RESOURCE)).not.toBeNull()
+    expect(reloaded.connections()).toEqual([expect.objectContaining({ clientHost: 'claude.ai' })])
+    expect(reloaded.connections()[0]).not.toHaveProperty('clientName')
   })
 })

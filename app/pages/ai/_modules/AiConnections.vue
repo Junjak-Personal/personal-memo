@@ -6,6 +6,7 @@
 interface Connection {
   id: string
   clientHost: string
+  clientName?: string
   createdAt: string
   lastUsedAt: string
 }
@@ -87,6 +88,7 @@ async function disconnectAll() {
               <UButton size="xs" color="neutral" variant="ghost" icon="i-material-symbols-content-copy-outline" class="relative size-7 align-middle justify-center before:content-[''] before:absolute before:-inset-2 lg:before:hidden" aria-label="명령 복사" @click="copy(claudeCodeCommand)" />
               그다음 <code class="text-xs">/mcp</code> 에서 로그인
             </li>
+            <li>Orca: 봇 도구 연결에서 위 주소 등록 → 이 앱의 승인 화면에서 허용</li>
             <li>AI 는 메모를 읽고 쓰고 휴지통으로 옮길 수 있습니다. 영구 삭제는 못 합니다.</li>
             <li>이미지는 Claude Code 처럼 터미널을 쓰는 AI 만 붙일 수 있습니다 (가로·세로 2048px 까지).</li>
           </ul>
@@ -113,7 +115,12 @@ async function disconnectAll() {
             <li v-for="c in data.connections" :key="c.id" class="flex items-center gap-3 py-2.5">
               <UIcon name="i-material-symbols-smart-toy-outline" class="size-5 shrink-0 text-dimmed" />
               <div class="min-w-0 flex-1">
-                <p class="truncate font-medium">{{ c.clientHost }}</p>
+                <p class="truncate font-medium">
+                  <template v-if="c.clientName">
+                    {{ c.clientName }} <span class="font-normal text-muted">({{ c.clientHost }})</span>
+                  </template>
+                  <template v-else>{{ c.clientHost }}</template>
+                </p>
                 <p class="truncate text-xs text-muted">연결 {{ formatTime(c.createdAt) }} · 마지막 사용 {{ formatTime(c.lastUsedAt) }}</p>
               </div>
               <UButton color="neutral" variant="outline" size="sm" class="relative h-8 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden" :loading="busy === c.id" data-testid="ai-disconnect" @click="disconnect(c.id)">끊기</UButton>

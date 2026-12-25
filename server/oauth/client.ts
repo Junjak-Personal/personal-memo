@@ -1,30 +1,61 @@
 /**
- * OAuth 클라이언트 확인 — Client ID Metadata Document (MCP 인증 규격 2026-07-28 이 권하는 방식, 설계: _docs/…/mcp-connector).
+ * OAuth 클라이언트 확인 — Client ID Metadata Document (MCP 인증 규격 2025-11-25 / 2026-07-28 이 권하는 방식, 설계: _docs/…/mcp-connector).
  *
  * 클라이언트 id 가 곧 신원 문서의 HTTPS 주소다. 미리 등록해 두지 않고, 승인 요청이 올 때 그 문서를 읽어 돌아갈 주소를 맞춘다.
- * 🔴 아무 주소나 읽지 않는다 — 허용한 출처(기본 `https://claude.ai`, `https://chatgpt.com`)의 문서만. 그래서 claude.ai(웹·폰·
- *    Desktop)·Claude Code·ChatGPT 만 승인 화면까지 올 수 있고, 서버가 임의 주소를 읽는 일(SSRF)도 없다.
+ * 🔴 아무 주소나 읽지 않는다 — 허용한 출처(기본 `https://claude.ai`, `https://chatgpt.com`, `https://orca.dev`)의 문서만.
+ *    그래서 허용된 클라이언트만 승인 화면까지 올 수 있고, 서버가 임의 주소·사설 IP를 읽는 일(SSRF)도 없다.
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
 
 export interface OAuthClient {
   /** 신원 문서 주소 = client_id */
   clientId: string
-  /** 승인 화면에 보여 줄 이름 — 문서가 스스로 말하는 client_name 이 아니라 client_id 주소의 호스트 */
+  /** 검증된 신원 문서 주소의 호스트 — 화면에서 출처 확인용으로 항상 함께 표시 */
   host: string
+  /** 신원 문서의 client_name (있는 경우 정제해서 보조 표시) */
+  clientName?: string
   redirectUris: string[]
 }
 
 export class OAuthClientError extends Error {}
 
+function hasAuthorityAt(uri: string) {
+  const schemeEnd = uri.indexOf('://')
+  if (schemeEnd === -1) return false
+  const rest = uri.slice(schemeEnd + 3)
+  const authorityEnd = rest.search(/[/?#]/)
+  const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd)
+  return authority.includes('@')
+}
+
+function hasDotSegment(uri: string) {
+  const schemeEnd = uri.indexOf('://')
+  if (schemeEnd === -1) return false
+  const rest = uri.slice(schemeEnd + 3)
+  const pathStart = rest.indexOf('/')
+  if (pathStart === -1) return false
+  const pathAndTail = rest.slice(pathStart)
+  const pathEnd = pathAndTail.search(/[?#]/)
+  const rawPath = pathEnd === -1 ? pathAndTail : pathAndTail.slice(0, pathEnd)
+  return rawPath.split('/').some((segment) => segment === '.' || segment === '..')
+}
+
+function sanitizeClientName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const cleaned = value.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return cleaned || undefined
+}
+
 /** client_id 가 허용한 출처의 주소인가. 출처는 `https://claude.ai` 처럼 스킴·호스트·포트까지 */
 export function isAllowedClientId(clientId: string, origins: readonly string[]) {
+  if (clientId.includes('#') || hasAuthorityAt(clientId) || hasDotSegment(clientId)) return false
   let url: URL
   try {
     url = new URL(clientId)
   } catch {
     return false
   }
+  if (url.protocol !== 'https:' && !isLoopback(clientId)) return false
   return origins.includes(url.origin) && url.pathname !== '/' && !url.hash && !url.username && !url.password
 }
 
@@ -63,7 +94,7 @@ export async function loadClient(
   } catch {
     throw new OAuthClientError('클라이언트 신원 문서가 JSON 이 아닙니다')
   }
-  if (typeof doc !== 'object' || doc === null) throw new OAuthClientError('클라이언트 신원 문서 모양이 다릅니다')
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) throw new OAuthClientError('클라이언트 신원 문서 모양이 다릅니다')
   const fields = doc as Record<string, unknown>
   if (fields.client_id !== clientId) throw new OAuthClientError('신원 문서의 client_id 가 주소와 다릅니다')
   const redirectUris = fields.redirect_uris
@@ -87,7 +118,13 @@ export async function loadClient(
   const origin = new URL(clientId).origin
   const safe = redirectUris.filter((uri) => isLoopback(uri) || sameOrigin(uri, origin))
   if (!safe.length) throw new OAuthClientError('돌아갈 주소가 클라이언트와 같은 출처가 아닙니다')
-  const client = { clientId, host: new URL(clientId).host, redirectUris: safe }
+  const clientName = sanitizeClientName(fields.client_name)
+  const client: OAuthClient = {
+    clientId,
+    host: new URL(clientId).host,
+    ...(clientName ? { clientName } : {}),
+    redirectUris: safe,
+  }
   cache.set(clientId, { client, at: now })
   return client
 }
@@ -122,35 +159,46 @@ async function readCapped(res: Response, max: number) {
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 function sameOrigin(uri: string, origin: string) {
+  if (uri.includes('#') || hasAuthorityAt(uri)) return false
   try {
-    return new URL(uri).origin === origin
+    const url = new URL(uri)
+    return url.origin === origin && !url.username && !url.password && !url.hash
   } catch {
     return false
   }
 }
 
-/** 루프백 주소인가 — Claude Code 같은 데스크톱 앱이 이 컴퓨터의 임시 포트로 받는다 */
+/** 루프백 주소인가 — Claude Code·Orca 같은 데스크톱 앱이 이 컴퓨터의 임시 포트로 받는다 */
 export function isLoopback(uri: string) {
+  if (uri.includes('#') || hasAuthorityAt(uri)) return false
   try {
     const url = new URL(uri)
-    return url.protocol === 'http:' && LOOPBACK.has(url.hostname)
+    return url.protocol === 'http:' && LOOPBACK.has(url.hostname) && !url.username && !url.password && !url.hash
   } catch {
     return false
   }
 }
 
 /**
- * 요청한 돌아갈 주소가 문서의 목록에 있는가. 정확히 같아야 한다 — 루프백만 포트를 보지 않는다
- * (RFC 8252 §7.3, Claude Code 는 실행마다 다른 포트를 쓴다).
+ * 요청한 돌아갈 주소가 문서의 목록에 있는가. 정확히 같아야 한다 — 루프백만 등록 주소에 포트가 없을 때
+ * 임의 포트를 허용한다 (RFC 8252 §7.3, Claude Code·Orca 는 실행마다 다른 포트를 쓴다).
  */
 export function redirectAllowed(requested: string, registered: readonly string[]) {
+  if (requested.includes('#')) return false
   if (registered.includes(requested)) return true
   if (!isLoopback(requested)) return false
   const want = new URL(requested)
+  if (want.port === '0') return false
   return registered.some((uri) => {
     if (!isLoopback(uri)) return false
     const have = new URL(uri)
-    return have.hostname === want.hostname && have.pathname === want.pathname && have.search === want.search
+    return (
+      have.protocol === want.protocol &&
+      have.hostname === want.hostname &&
+      (!have.port || have.port === want.port) &&
+      have.pathname === want.pathname &&
+      have.search === want.search
+    )
   })
 }
 

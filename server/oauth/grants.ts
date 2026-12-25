@@ -23,6 +23,7 @@ const CODE_TTL_MS = 60 * 1000
 export interface AuthRequest {
   clientId: string
   clientHost: string
+  clientName?: string
   redirectUri: string
   state: string | null
   codeChallenge: string
@@ -53,6 +54,7 @@ export interface TokenResponse {
 export interface Connection {
   id: string
   clientHost: string
+  clientName?: string
   createdAt: string
   lastUsedAt: string
 }
@@ -70,6 +72,7 @@ export class OAuthGrantError extends Error {
 interface Family {
   clientId: string
   clientHost: string
+  clientName?: string
   scope: string
   resource: string
   createdAt: number
@@ -165,6 +168,7 @@ export class OAuthGrants {
       this.data.families[family] = {
         clientId: grant.clientId,
         clientHost: grant.clientHost,
+        ...(grant.clientName ? { clientName: grant.clientName } : {}),
         scope: grant.scope,
         resource: grant.resource,
         createdAt: now,
@@ -232,7 +236,13 @@ export class OAuthGrants {
 
   connections(): Connection[] {
     return Object.entries(this.data.families)
-      .map(([id, f]) => ({ id, clientHost: f.clientHost, createdAt: new Date(f.createdAt).toISOString(), lastUsedAt: new Date(f.lastUsedAt).toISOString() }))
+      .map(([id, f]) => ({
+        id,
+        clientHost: f.clientHost,
+        ...(f.clientName ? { clientName: f.clientName } : {}),
+        createdAt: new Date(f.createdAt).toISOString(),
+        lastUsedAt: new Date(f.lastUsedAt).toISOString(),
+      }))
       .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))
   }
 

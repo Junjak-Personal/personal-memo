@@ -8,6 +8,7 @@ definePageMeta({ layout: false })
 
 interface ConsentRequest {
   clientHost: string
+  clientName?: string
   clientId: string
   redirectHost: string
   loopback: boolean
@@ -52,7 +53,12 @@ async function decide(allow: boolean) {
 
         <template v-else>
           <p>
-            <strong class="text-highlighted">{{ request.clientHost }}</strong> 의 AI 가 이 메모 앱에 연결하려 합니다.
+            <template v-if="request.clientName">
+              <strong class="text-highlighted" data-testid="oauth-consent-client">{{ request.clientName }}</strong>
+              <span class="text-muted">({{ request.clientHost }})</span>
+            </template>
+            <strong v-else class="text-highlighted" data-testid="oauth-consent-client">{{ request.clientHost }}</strong>
+            의 AI 가 이 메모 앱에 연결하려 합니다.
           </p>
           <ul class="list-disc space-y-1 ps-5 text-sm text-muted">
             <li>모든 메모와 폴더를 읽고 검색합니다</li>
@@ -68,7 +74,7 @@ async function decide(allow: boolean) {
             variant="subtle"
             icon="i-material-symbols-warning-outline"
             title="이 컴퓨터의 프로그램으로 돌아갑니다"
-            description="Claude Code 처럼 지금 직접 실행한 프로그램이 아니라면 거부하세요."
+            description="Claude Code·Orca 처럼 지금 직접 실행한 프로그램이 아니라면 거부하세요."
           />
           <UAlert
             color="neutral"

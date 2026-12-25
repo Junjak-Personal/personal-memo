@@ -6,9 +6,10 @@ export default defineEventHandler(async (event) => {
   if (!request) throw createError({ statusCode: 404, data: { message: '승인 요청이 없거나 만료됐습니다. AI 앱에서 다시 연결하세요.' } })
   return {
     clientHost: request.clientHost,
+    ...(request.clientName ? { clientName: request.clientName } : {}),
     clientId: request.clientId,
     redirectHost: new URL(request.redirectUri).host,
-    /** 이 컴퓨터의 프로그램(Claude Code 등)으로 돌아간다 — 아무 프로그램이나 그 포트를 열 수 있어 따로 경고한다 */
+    /** 이 컴퓨터의 프로그램(Claude Code·Orca 등)으로 돌아간다 — 아무 프로그램이나 그 포트를 열 수 있어 따로 경고한다 */
     loopback: isLoopback(request.redirectUri),
   }
 })

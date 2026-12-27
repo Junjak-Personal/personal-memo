@@ -6,12 +6,24 @@
  */
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { buildMcpServer } from '../mcp/tools'
+import { getClientIp, securityLog } from '../utils/client-info'
+import { assertNotDemoMode } from '../utils/demo-mode'
+import { mcpLimiter } from '../utils/rate-limit'
 
 export default defineEventHandler(async (event) => {
+  assertNotDemoMode('AI 연결(MCP)')
   if (event.method !== 'POST') {
     // 서버가 먼저 보내는 알림(SSE)이나 세션이 없다
     setResponseHeader(event, 'allow', 'POST')
     throw createError({ statusCode: 405, statusMessage: 'Method Not Allowed' })
+  }
+
+  const limit = mcpLimiter.consume(getClientIp(event))
+  if (!limit.allowed) {
+    securityLog(event, 'mcp.rate_limited', { retryAfterSec: limit.retryAfterSec })
+    setResponseHeader(event, 'retry-after', limit.retryAfterSec)
+    setResponseStatus(event, 429)
+    return { error: 'rate_limited', error_description: '요청이 너무 많습니다. 잠시 후 다시 시도하세요' }
   }
 
   const { issuer, resource, resourceMetadata } = oauthUrls(event)
@@ -20,6 +32,7 @@ export default defineEventHandler(async (event) => {
   const claims = token ? (await useOAuthGrants()).verifyAccess(token, resource) : null
   if (!claims) {
     oauthLog(event, `MCP 401 (${token ? '토큰 무효' : '토큰 없음'})`)
+    securityLog(event, 'mcp.401', { reason: token ? 'invalid_token' : 'missing_token' })
     // 🔴 헤더 값은 ASCII 만 — 한국어를 넣었더니 Node 가 헤더를 거부해 401 대신 500 이 났다(만료·끊긴 토큰, 2026-10-16 e2e).
     //    그러면 Claude 가 갱신·재로그인을 시작하지 못한다. 한국어 설명은 본문에만 둔다
     const error = token ? 'error="invalid_token", error_description="The access token is expired or revoked", ' : ''
@@ -29,6 +42,7 @@ export default defineEventHandler(async (event) => {
   }
   if (!claims.scope.split(' ').includes(MCP_SCOPE)) {
     oauthLog(event, 'MCP 403 (범위 부족)')
+    securityLog(event, 'mcp.403', { reason: 'insufficient_scope' })
     setResponseHeader(event, 'www-authenticate', `Bearer error="insufficient_scope", scope="${MCP_SCOPE}", resource_metadata="${resourceMetadata}"`)
     setResponseStatus(event, 403)
     return { error: 'insufficient_scope' }
@@ -43,6 +57,7 @@ export default defineEventHandler(async (event) => {
     notify: (memo) => sync?.notify(memo),
     notifyRemoved: (id) => sync?.notifyRemoved(id),
     log: (message) => console.info(message),
+    logTool: (entry) => securityLog(event, 'mcp.tool', entry),
     client,
     createImageUpload: (memoId) => {
       const { token: upload, expiresAt } = uploads.create({ memoId, family: claims.fam, client })

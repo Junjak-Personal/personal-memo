@@ -56,12 +56,13 @@ export function isAllowedClientId(clientId: string, origins: readonly string[]) 
     return false
   }
   if (url.protocol !== 'https:' && !isLoopback(clientId)) return false
-  return origins.includes(url.origin) && url.pathname !== '/' && !url.hash && !url.username && !url.password
+  return origins.includes(url.origin) && url.pathname !== '/' && !url.search && !url.hash && !url.username && !url.password
 }
 
 const MAX_DOCUMENT_BYTES = 64 * 1024
 const FETCH_TIMEOUT_MS = 5000
 const CACHE_MS = 10 * 60 * 1000
+const MAX_CACHE = 32
 
 interface Cached {
   client: OAuthClient
@@ -124,6 +125,16 @@ export async function loadClient(
     host: new URL(clientId).host,
     ...(clientName ? { clientName } : {}),
     redirectUris: safe,
+  }
+  if (cache.size >= MAX_CACHE) {
+    for (const [key, entry] of cache) {
+      if (now - entry.at >= CACHE_MS) cache.delete(key)
+    }
+    while (cache.size >= MAX_CACHE) {
+      const oldest = cache.keys().next().value
+      if (oldest === undefined) break
+      cache.delete(oldest)
+    }
   }
   cache.set(clientId, { client, at: now })
   return client

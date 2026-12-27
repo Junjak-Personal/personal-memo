@@ -42,15 +42,8 @@ export default defineNuxtConfig({
         { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
         { rel: 'preconnect', href: 'https://cdn.jsdelivr.net', crossorigin: '' },
         {
-          rel: 'preload',
-          as: 'style',
+          rel: 'stylesheet',
           href: PRETENDARD_CSS_URL,
-          onload: "this.onload=null;this.rel='stylesheet'",
-        },
-      ],
-      noscript: [
-        {
-          innerHTML: `<link rel="stylesheet" href="${PRETENDARD_CSS_URL}">`,
         },
       ],
       meta: [
@@ -75,6 +68,10 @@ export default defineNuxtConfig({
     adminPasswordHash: '',
     /** 이 앱의 바깥 주소 (`https://memo.example.com`). 구글 일정 설명에 메모 링크로 넣는다. 비우면 링크 없음 */
     siteUrl: '',
+    /** 선택적 보안 알림 Discord 웹훅 URL (`NUXT_ALERT_WEBHOOK_URL` 또는 `ALERT_WEBHOOK_URL`) */
+    alertWebhookUrl: '',
+    /** 공개 체험(stage/demo) 안전 모드 — true 이면 업로드·외부 공개(/ext)·MCP/OAuth 를 차단한다 (`NUXT_DEMO_MODE` / `MEMO_DEMO_MODE`) */
+    demoMode: false,
     /**
      * 구글 캘린더 연동 (설계문서 §8). 캘린더 ID 와 키(둘 중 하나)가 다 있어야 켜진다 — 없으면 꺼진다.
      * 🔴 개발에서 운영과 같은 캘린더를 켜지 않는다. 대조는 «이 서버가 모르는 memoId» 일정을 지우므로

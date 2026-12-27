@@ -5,6 +5,7 @@
 import { join, resolve } from 'node:path'
 import type { H3Event } from 'h3'
 import { OAuthGrants } from '../oauth/grants'
+import { getClientIp } from './client-info'
 
 export const MCP_SCOPE = 'memo'
 
@@ -104,7 +105,8 @@ export function logValue(value: string | undefined, max = 160) {
  * ray 는 Cloudflare 요청 번호 — Cloudflare 보안 이벤트와 맞춰 본다. 🔴 토큰·승인 코드·PKCE 값·쿠키는 적지 않는다.
  */
 export function oauthLog(event: H3Event, message: string) {
+  const ip = getClientIp(event)
   const ua = logValue(getRequestHeader(event, 'user-agent'), 120)
   const ray = logValue(getRequestHeader(event, 'cf-ray'), 40)
-  console.info(`[oauth] ${message} ua="${ua}" ray=${ray}`)
+  console.info(`[oauth] ${message} ip=${ip} ua="${ua}" ray=${ray}`)
 }

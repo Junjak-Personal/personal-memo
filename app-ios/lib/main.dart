@@ -72,6 +72,46 @@ const kStartupChannel = 'MemoStartup';
 /// 보관함을 들고 있는 네이티브 쪽 (ios/Shared/MemoInbox.swift, App Group)
 const _inbox = MethodChannel('memo/inbox');
 const _todoWidget = MethodChannel('memo/todo-widget');
+const _external = MethodChannel('memo/external');
+
+enum WebNavigationPolicy { allow, external, block }
+
+int _effectivePort(Uri uri) {
+  if (uri.hasPort) return uri.port;
+  return uri.scheme == 'https' ? 443 : 80;
+}
+
+/// WebView 내부 탐색 및 JS 채널 호출을 허용할 정확한 출처인지 확인한다.
+bool isTrustedMemoOrigin(Uri site, String? rawUrl) {
+  if (rawUrl == null || rawUrl.isEmpty) return false;
+  final uri = Uri.tryParse(rawUrl);
+  if (uri == null || !uri.hasScheme || !uri.hasAuthority) return false;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return false;
+  if (uri.userInfo.isNotEmpty) return false;
+  return scheme == site.scheme.toLowerCase() &&
+      uri.host.toLowerCase() == site.host.toLowerCase() &&
+      _effectivePort(uri) == _effectivePort(site);
+}
+
+/// WebView 탐색 분류 — 메모 앱 출처만 허용하고, 외부 http(s)/mailto 는 OS 브라우저로 넘기며, 그 외는 차단한다.
+WebNavigationPolicy classifyWebNavigation(Uri site, String rawUrl) {
+  final uri = Uri.tryParse(rawUrl);
+  if (uri == null || !uri.hasScheme || uri.userInfo.isNotEmpty) {
+    return WebNavigationPolicy.block;
+  }
+  if (isTrustedMemoOrigin(site, rawUrl)) {
+    return WebNavigationPolicy.allow;
+  }
+  final scheme = uri.scheme.toLowerCase();
+  if ((scheme == 'http' || scheme == 'https') && uri.hasAuthority) {
+    return WebNavigationPolicy.external;
+  }
+  if (scheme == 'mailto') {
+    return WebNavigationPolicy.external;
+  }
+  return WebNavigationPolicy.block;
+}
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -148,6 +188,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   late final WebViewController _web;
   late final StartupLoading _startup;
+  final Uri _siteOrigin = Uri.parse(kSite);
   bool _awaitingDocumentStart = true;
   Uri _startPage = Uri.parse(kSite);
 
@@ -187,6 +228,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       )
       ..setNavigationDelegate(
         NavigationDelegate(
+          onNavigationRequest: (request) {
+            switch (classifyWebNavigation(_siteOrigin, request.url)) {
+              case WebNavigationPolicy.allow:
+                return NavigationDecision.navigate;
+              case WebNavigationPolicy.external:
+                if (request.isMainFrame) {
+                  _openExternal(request.url);
+                }
+                return NavigationDecision.prevent;
+              case WebNavigationPolicy.block:
+                return NavigationDecision.prevent;
+            }
+          },
           /*
          * 🔴 웹 콘텐츠 프로세스가 죽으면 WKWebView 는 «빈 화면을 그대로 둔다» (pic-blog 와 같은 이유).
          */
@@ -269,7 +323,25 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     await _web.loadRequest(page);
   }
 
-  void _onStartupMessage(String raw) {
+  Future<bool> _isTrustedCurrentUrl() async {
+    try {
+      final current = await _web.currentUrl();
+      return isTrustedMemoOrigin(_siteOrigin, current);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openExternal(String url) async {
+    try {
+      await _external.invokeMethod<bool>('open', url);
+    } on MissingPluginException {
+      // 테스트 환경 등 네이티브 채널이 없는 경우 조용히 무시한다.
+    }
+  }
+
+  Future<void> _onStartupMessage(String raw) async {
+    if (!await _isTrustedCurrentUrl()) return;
     try {
       final message = jsonDecode(raw);
       if (message is! Map ||
@@ -280,7 +352,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       return;
     }
     // 큐에 늦게 도착한 이전 문서의 메시지도 현재 문서 상태로 다시 확인한다.
-    _probeStartup();
+    await _probeStartup();
   }
 
   Future<void> _probeStartup() async {
@@ -301,7 +373,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
-  void _onMessage(String raw) {
+  Future<void> _onMessage(String raw) async {
+    if (!await _isTrustedCurrentUrl()) return;
+    if (!mounted) return;
     Map<String, dynamic> msg;
     try {
       msg = jsonDecode(raw) as Map<String, dynamic>;
@@ -335,6 +409,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Future<void> _onInboxMessage(String raw) async {
+    if (!await _isTrustedCurrentUrl()) return;
     Map<String, dynamic> msg;
     try {
       msg = jsonDecode(raw) as Map<String, dynamic>;

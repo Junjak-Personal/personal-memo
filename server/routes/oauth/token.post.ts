@@ -3,9 +3,19 @@
  * 공개 클라이언트만 받는다(비밀 없음). 실패는 RFC 6749 의 error 코드로 — 갱신 실패가 invalid_grant 여야 Claude 가 다시 로그인을 띄운다.
  */
 import { OAuthGrantError } from '../../oauth/grants'
+import { getClientIp } from '../../utils/client-info'
+import { assertNotDemoMode } from '../../utils/demo-mode'
+import { oauthTokenLimiter } from '../../utils/rate-limit'
 
 export default defineEventHandler(async (event) => {
+  assertNotDemoMode('AI 연결(OAuth)')
   setResponseHeaders(event, { 'cache-control': 'no-store', pragma: 'no-cache' })
+  const limit = oauthTokenLimiter.consume(getClientIp(event))
+  if (!limit.allowed) {
+    setResponseHeader(event, 'retry-after', limit.retryAfterSec)
+    setResponseStatus(event, 429)
+    return { error: 'temporarily_unavailable', error_description: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.' }
+  }
   const raw: unknown = await readBody(event).catch(() => null)
   const body = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
   const str = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : '')

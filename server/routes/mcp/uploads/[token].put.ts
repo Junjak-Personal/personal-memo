@@ -6,10 +6,13 @@
 import { MemoError } from '../../../memo/errors'
 import { imageSize, MAX_IMAGE_BYTES, sniffImage } from '../../../memo/images'
 import { UPLOAD_MAX_PIXELS } from '../../../mcp/uploads'
+import { securityLog } from '../../../utils/client-info'
+import { assertNotDemoMode } from '../../../utils/demo-mode'
 
 const GONE = '올리기 링크가 없거나 만료됐습니다 — create_image_upload 로 새 링크를 받으세요'
 
 export default defineEventHandler(async (event) => {
+  assertNotDemoMode('이미지 업로드')
   setResponseHeader(event, 'cache-control', 'no-store')
   const fail = (status: number, error: string) => {
     setResponseStatus(event, status)
@@ -42,6 +45,7 @@ export default defineEventHandler(async (event) => {
   try {
     const { src } = await (await useMemoStore()).saveImage(pending.memoId, bytes)
     console.info(`[mcp] upload_image ${pending.memoId} (${pending.client})`)
+    securityLog(event, 'mcp.tool', { tool: 'upload_image', mode: 'write', client: pending.client, memoId: pending.memoId, bytes: bytes.byteLength })
     return { src, markdown: `![](${src})`, width: size.width, height: size.height, bytes: bytes.byteLength }
   } catch (error) {
     if (error instanceof MemoError) return fail(error.status, error.message)

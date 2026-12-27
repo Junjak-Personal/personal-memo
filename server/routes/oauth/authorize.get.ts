@@ -5,6 +5,9 @@
  * 🔴 클라이언트와 돌아갈 주소를 확인하기 전에는 그 주소로 보내지 않는다 — 오류도 화면에 직접 쓴다 (열린 리다이렉트 방지).
  */
 import { loadClient, redirectAllowed } from '../../oauth/client'
+import { getClientIp } from '../../utils/client-info'
+import { assertNotDemoMode } from '../../utils/demo-mode'
+import { oauthAuthorizeLimiter } from '../../utils/rate-limit'
 
 function errorPage(message: string) {
   const safe = message.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -12,6 +15,13 @@ function errorPage(message: string) {
 }
 
 export default defineEventHandler(async (event) => {
+  assertNotDemoMode('AI 연결(OAuth)')
+  const limit = oauthAuthorizeLimiter.consume(getClientIp(event))
+  if (!limit.allowed) {
+    setResponseHeader(event, 'retry-after', limit.retryAfterSec)
+    setResponseStatus(event, 429)
+    return errorPage('요청이 너무 많습니다. 잠시 후 다시 시도하세요.')
+  }
   const query = getQuery(event)
   const str = (key: string) => (typeof query[key] === 'string' ? (query[key] as string) : '')
   const clientId = str('client_id')

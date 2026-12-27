@@ -7,9 +7,12 @@
  * - 인증 서버 메타데이터 (RFC 8414): CIMD 를 광고해 Claude 가 등록 없이 자기 신원 문서로 붙게 한다 —
  *   client_id_metadata_document_supported + token_endpoint_auth_methods_supported: ["none"] 이 둘 다 있어야 Claude 가 CIMD 를 고른다
  */
+import { assertNotDemoMode } from '../utils/demo-mode'
+
 export default defineEventHandler((event) => {
   const path = getRequestURL(event).pathname
   if (!path.startsWith('/.well-known/')) return
+  assertNotDemoMode('AI 연결(OAuth)')
   oauthLog(event, `찾기 ${logValue(path, 80)}`)
   const { issuer, resource } = oauthUrls(event)
   // 중간 캐시에 남기지 않는다 — 문서는 가볍고, 주소가 바뀌면 바로 반영돼야 한다 (Claude 는 스스로 5분쯤 캐시한다)

@@ -19,6 +19,7 @@ export const ACCESS_TTL_S = 60 * 60
 export const REFRESH_TTL_MS = 60 * 24 * 60 * 60 * 1000
 const REQUEST_TTL_MS = 10 * 60 * 1000
 const CODE_TTL_MS = 60 * 1000
+const MAX_REQUESTS = 50
 
 export interface AuthRequest {
   clientId: string
@@ -122,6 +123,11 @@ export class OAuthGrants {
 
   createRequest(request: AuthRequest) {
     this.sweep()
+    while (this.requests.size >= MAX_REQUESTS) {
+      const oldest = this.requests.keys().next().value
+      if (oldest === undefined) break
+      this.requests.delete(oldest)
+    }
     const id = randomBytes(16).toString('base64url')
     this.requests.set(id, { ...request, at: this.now() })
     return id

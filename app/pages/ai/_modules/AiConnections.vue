@@ -12,12 +12,14 @@ interface Connection {
 }
 
 const toast = useToast()
+const { clear: clearSession } = useUserSession()
 
 const { data, error, refresh } = await useAsyncData('oauth-connections', () =>
   $fetch<{ mcpUrl: string; connections: Connection[] }>('/api/oauth/connections'),
 )
 
 const confirmOpen = ref(false)
+const logoutAllOpen = ref(false)
 const busy = ref<string | null>(null)
 
 const claudeCodeCommand = computed(() => `claude mcp add --transport http memo ${data.value?.mcpUrl ?? ''}`)
@@ -58,6 +60,20 @@ async function disconnectAll() {
     toast.add({ title: '모든 AI 연결을 끊었습니다' })
   } catch (e) {
     toast.add({ color: 'error', title: apiMessage(e, '끊지 못했습니다') })
+  } finally {
+    busy.value = null
+  }
+}
+
+async function logoutAllDevices() {
+  busy.value = 'logout-all'
+  try {
+    await $fetch('/api/auth/logout-all', { method: 'POST' })
+    await clearSession()
+    logoutAllOpen.value = false
+    await navigateTo('/login')
+  } catch (e) {
+    toast.add({ color: 'error', title: apiMessage(e, '모든 기기에서 로그아웃하지 못했습니다') })
   } finally {
     busy.value = null
   }
@@ -127,6 +143,26 @@ async function disconnectAll() {
             </li>
           </ul>
         </section>
+
+        <section class="flex flex-col gap-2 border-t border-default pt-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">로그인 세션</h2>
+              <p class="text-xs text-muted">다른 브라우저·폰·데스크톱 앱의 로그인을 모두 즉시 만료시킵니다.</p>
+            </div>
+            <UButton
+              color="error"
+              variant="outline"
+              size="sm"
+              icon="i-material-symbols-logout"
+              class="relative h-8 shrink-0 px-2.5 before:content-[''] before:absolute before:-inset-y-1.5 before:-inset-x-1 lg:before:hidden"
+              data-testid="session-logout-all"
+              @click="logoutAllOpen = true"
+            >
+              모든 기기 로그아웃
+            </UButton>
+          </div>
+        </section>
       </template>
     </div>
 
@@ -135,6 +171,15 @@ async function disconnectAll() {
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="outline" @click="confirmOpen = false">취소</UButton>
           <UButton color="error" :loading="busy === 'all'" data-testid="ai-disconnect-all-confirm" @click="disconnectAll">모두 끊기</UButton>
+        </div>
+      </template>
+    </UModal>
+
+    <UModal v-model:open="logoutAllOpen" title="모든 기기에서 로그아웃할까요?" description="현재 기기를 포함한 모든 웹·모바일·데스크톱 로그인 세션이 즉시 만료됩니다.">
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="outline" @click="logoutAllOpen = false">취소</UButton>
+          <UButton color="error" :loading="busy === 'logout-all'" data-testid="session-logout-all-confirm" @click="logoutAllDevices">모든 기기 로그아웃</UButton>
         </div>
       </template>
     </UModal>

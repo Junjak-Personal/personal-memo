@@ -3,6 +3,7 @@
 #       sudo systemctl daemon-reload && sudo systemctl enable --now memo-backup.timer
 [Unit]
 Description=personal-memo daily backup (memos/*.md)
+OnFailure=ops-alert@%n.service
 
 [Service]
 Type=oneshot

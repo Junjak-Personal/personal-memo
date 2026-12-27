@@ -32,16 +32,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # 버전은 package.json 의 packageManager 를 읽는다 — 여기에 따로 적지 않는다
-      # GitHub 바깥 액션은 커밋 SHA 로 고정한다 — 태그는 옮겨질 수 있다 (actions/* 는 GitHub 것이라 태그로 둔다)
+      # GitHub 액션은 커밋 SHA 로 고정한다 — 태그는 옮겨질 수 있다
       - name: Setup pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
       # Dockerfile 이 node:24-slim 이다. CI 도 24 로 맞춰야 여기서 통과한 게 이미지 빌드에서도 통과한다.
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -90,7 +90,7 @@ jobs:
     environment: production
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Download verified Nitro output
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -120,6 +120,7 @@ jobs:
           NUXT_GOOGLE_SERVICE_ACCOUNT: ${{ secrets.NUXT_GOOGLE_SERVICE_ACCOUNT }}
           NUXT_GOOGLE_CALENDAR_ID: ${{ vars.NUXT_GOOGLE_CALENDAR_ID }}
           NUXT_SITE_URL: ${{ vars.NUXT_SITE_URL }}
+          NUXT_ALERT_WEBHOOK_URL: ${{ secrets.NUXT_ALERT_WEBHOOK_URL }}
         run: |
           set -euo pipefail
 
@@ -141,7 +142,26 @@ jobs:
             echo "중단: NUXT_GOOGLE_CALENDAR_ID 와 NUXT_GOOGLE_SERVICE_ACCOUNT 는 둘 다 넣거나 둘 다 비운다"; exit 1
           fi
 
-          mkdir -p "$DATA_DIR"
+          mkdir -p "$DATA_DIR/memos"
+          chmod 700 "$DATA_DIR"
+
+          # 시크릿은 -e 커맨드라인(/proc/<pid>/cmdline 노출) 대신 0600 임시 env 파일로 전달하고 즉시 지운다.
+          ENV_FILE="$(mktemp)"
+          trap 'rm -f "$ENV_FILE"' EXIT
+          chmod 600 "$ENV_FILE"
+          {
+            printf 'NUXT_DATA_DIR=/app/data\n'
+            printf 'NUXT_SESSION_PASSWORD=%s\n' "$NUXT_SESSION_PASSWORD"
+            printf 'NUXT_ADMIN_PASSWORD_HASH=%s\n' "$NUXT_ADMIN_PASSWORD_HASH"
+            printf 'NUXT_SITE_URL=%s\n' "$NUXT_SITE_URL"
+            printf 'NUXT_GOOGLE_CALENDAR_ID=%s\n' "$NUXT_GOOGLE_CALENDAR_ID"
+            printf 'NUXT_GOOGLE_SERVICE_ACCOUNT=%s\n' "$NUXT_GOOGLE_SERVICE_ACCOUNT"
+            if [ -n "${NUXT_ALERT_WEBHOOK_URL:-}" ]; then
+              printf 'NUXT_ALERT_WEBHOOK_URL=%s\n' "$NUXT_ALERT_WEBHOOK_URL"
+            fi
+          } > "$ENV_FILE"
+
+          docker network inspect memo-net >/dev/null 2>&1 || docker network create memo-net
 
           # 이미지 빌드가 끝난 뒤에 내린다 — 빌드가 실패하면 옛 컨테이너가 계속 서비스한다.
           docker rm -f personal-memo 2>/dev/null || true
@@ -149,14 +169,16 @@ jobs:
           docker run -d \
             --name personal-memo \
             --restart unless-stopped \
+            --network memo-net \
+            --user 1000:1000 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --memory=512m \
+            --cpus=1 \
+            --pids-limit=128 \
+            --env-file "$ENV_FILE" \
             -p 127.0.0.1:4700:4700 \
             -v "$DATA_DIR":/app/data \
-            -e NUXT_DATA_DIR=/app/data \
-            -e NUXT_SESSION_PASSWORD="$NUXT_SESSION_PASSWORD" \
-            -e NUXT_ADMIN_PASSWORD_HASH="$NUXT_ADMIN_PASSWORD_HASH" \
-            -e NUXT_SITE_URL="$NUXT_SITE_URL" \
-            -e NUXT_GOOGLE_CALENDAR_ID="$NUXT_GOOGLE_CALENDAR_ID" \
-            -e NUXT_GOOGLE_SERVICE_ACCOUNT="$NUXT_GOOGLE_SERVICE_ACCOUNT" \
             personal-memo:prd
 
       # 200 이 뜰 때까지 기다린다. 컨테이너가 떴다는 것과 앱이 산다는 건 다르다 — 볼륨 권한 문제는 여기서만 드러난다.

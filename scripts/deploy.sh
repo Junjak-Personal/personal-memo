@@ -126,10 +126,20 @@ ssh "$SSH_ALIAS" "cd '$REMOTE_DIR' && DOCKER_BUILDKIT=0 docker build -t '$IMAGE'
 ssh "$SSH_ALIAS" "
   set -e
   cd '$REMOTE_DIR'
+  mkdir -p \"\$PWD/data/memos\"
+  chmod 700 \"\$PWD/data\"
+  docker network inspect memo-net >/dev/null 2>&1 || docker network create memo-net
   docker rm -f '$CONTAINER' >/dev/null 2>&1 || true
   docker run -d \
     --name '$CONTAINER' \
     --restart unless-stopped \
+    --network memo-net \
+    --user 1000:1000 \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges:true \
+    --memory=512m \
+    --cpus=1 \
+    --pids-limit=128 \
     --env-file .env.runtime \
     -e NUXT_DATA_DIR=/app/data \
     -v \"\$PWD/data:/app/data\" \

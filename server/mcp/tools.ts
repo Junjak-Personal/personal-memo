@@ -26,6 +26,8 @@ export interface McpDeps {
   notifyRemoved?: (id: string) => void
   /** 쓰기 기록 — `[mcp] update_memo <id> (claude.ai)` */
   log?: (message: string) => void
+  /** 구조화 감사 로그 — 읽기·쓰기 도구 모두(메모 본문 제외) */
+  logTool?: (entry: Record<string, unknown>) => void
   /** 승인한 클라이언트의 호스트 (기록용) */
   client?: string
   /** 그 메모의 이미지 올리기 링크를 만든다 (/mcp 라우트가 넣는다). 없으면 create_image_upload 를 두지 않는다 */
@@ -91,7 +93,12 @@ function readMemoId(value: string, issuer?: string) {
 
 export function buildMcpServer(deps: McpDeps) {
   const { store } = deps
-  const write = (tool: string, id: string) => deps.log?.(`[mcp] ${tool} ${id}${deps.client ? ` (${deps.client})` : ''}`)
+  const audit = (tool: string, mode: 'read' | 'write', meta: Record<string, unknown> = {}) =>
+    deps.logTool?.({ tool, mode, client: deps.client ?? 'unknown', ...meta })
+  const write = (tool: string, id: string) => {
+    deps.log?.(`[mcp] ${tool} ${id}${deps.client ? ` (${deps.client})` : ''}`)
+    audit(tool, 'write', { target: id })
+  }
   const server = new McpServer({ name: 'memo', version: '1.0.0' }, { instructions: INSTRUCTIONS })
 
   // ── 읽기 ────────────────────────────────────────────────────────────
@@ -116,7 +123,9 @@ export function buildMcpServer(deps: McpDeps) {
           }
         }
         walk(tree.folders)
-        return json({ folders, memos: tree.memos.filter((m) => inFolder(m.folder)).map(brief) })
+        const memos = tree.memos.filter((m) => inFolder(m.folder)).map(brief)
+        audit('list_memos', 'read', { folder: folder ?? '', count: memos.length })
+        return json({ folders, memos })
       }),
   )
 
@@ -128,7 +137,12 @@ export function buildMcpServer(deps: McpDeps) {
       inputSchema: { query: z.string().min(1) },
       annotations: { readOnlyHint: true },
     },
-    ({ query }) => run(async () => json((await store.search(query)).map((hit) => ({ ...brief(hit), snippet: hit.snippet })))),
+    ({ query }) =>
+      run(async () => {
+        const hits = (await store.search(query)).map((hit) => ({ ...brief(hit), snippet: hit.snippet }))
+        audit('search_memos', 'read', { queryLength: query.length, count: hits.length })
+        return json(hits)
+      }),
   )
 
   server.registerTool(
@@ -142,6 +156,7 @@ export function buildMcpServer(deps: McpDeps) {
     ({ id }) =>
       run(async () => {
         const memo = await store.get(readMemoId(id, deps.issuer))
+        audit('read_memo', 'read', { memoId: memo.id })
         return json({ ...brief(memo), path: memo.path, created: memo.created, version: memo.version, content: memo.content })
       }),
   )
@@ -158,8 +173,13 @@ export function buildMcpServer(deps: McpDeps) {
       run(async () => {
         const { memos } = await store.tree()
         const open = memos.filter((m) => m.done === false).sort(compareOpenTodos).map(brief)
-        if (!includeDone) return json({ open })
-        return json({ open, done: memos.filter((m) => m.done === true).sort(compareDoneTodos).map(brief) })
+        if (!includeDone) {
+          audit('list_todos', 'read', { includeDone: false, openCount: open.length })
+          return json({ open })
+        }
+        const done = memos.filter((m) => m.done === true).sort(compareDoneTodos).map(brief)
+        audit('list_todos', 'read', { includeDone: true, openCount: open.length, doneCount: done.length })
+        return json({ open, done })
       }),
   )
 
@@ -174,6 +194,7 @@ export function buildMcpServer(deps: McpDeps) {
     ({ from, to }) =>
       run(async () => {
         const { scheduled, created } = await store.calendar(from, to)
+        audit('calendar', 'read', { from, to, scheduledCount: scheduled.length, createdCount: created.length })
         return json({ scheduled: scheduled.map(brief), created: created.map(brief) })
       }),
   )

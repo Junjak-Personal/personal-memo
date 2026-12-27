@@ -1,8 +1,10 @@
 import { ATTACHMENT_NAME_HEADER, MAX_ATTACHMENT_BYTES } from '../../../../shared/utils/attachments'
 import { readAttachmentName, saveAttachment } from '../../../memo/attachments'
 import { MemoError } from '../../../memo/errors'
+import { assertNotDemoMode } from '../../../utils/demo-mode'
 
 export default defineMemoHandler(async (event, store) => {
+  assertNotDemoMode('첨부파일 업로드')
   if (getRequestHeader(event, 'content-type') !== 'application/octet-stream') {
     throw new MemoError('unsupported_type', '첨부파일을 읽을 수 없습니다')
   }

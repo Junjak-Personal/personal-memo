@@ -57,6 +57,7 @@ const config = {
   NUXT_ADMIN_PASSWORD_HASH: await new Hash(new Scrypt({})).make('memo-demo'),
   NUXT_SITE_URL: 'https://memo-test.jun-devlog.win',
   NUXT_DATA_DIR: '/app/data',
+  NUXT_DEMO_MODE: 'true',
   NUXT_GOOGLE_CALENDAR_ID: '',
   NUXT_GOOGLE_SERVICE_ACCOUNT: '',
   NUXT_GOOGLE_SERVICE_ACCOUNT_FILE: '',
@@ -70,11 +71,21 @@ ssh "$SSH_ALIAS" bash -s <<'REMOTE'
 set -euo pipefail
 stage_dir="$HOME/apps/personal-memo-stage"
 chmod 600 "$stage_dir/.env.runtime"
+mkdir -p "$stage_dir/data/memos"
+chmod 700 "$stage_dir/data"
+docker network inspect memo-stage-net >/dev/null 2>&1 || docker network create memo-stage-net
 docker rm -f personal-memo-stage >/dev/null 2>&1 || true
 docker run -d \
   --name personal-memo-stage \
   --label win.jundevlog.memo.environment=stage \
   --restart unless-stopped \
+  --network memo-stage-net \
+  --user 1000:1000 \
+  --cap-drop=ALL \
+  --security-opt=no-new-privileges:true \
+  --memory=256m \
+  --cpus=0.5 \
+  --pids-limit=100 \
   --env-file "$stage_dir/.env.runtime" \
   -v "$stage_dir/data:/app/data" \
   -p 127.0.0.1:4701:4700 \

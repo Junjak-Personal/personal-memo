@@ -5,6 +5,7 @@ import type { MemoFindState } from '~/utils/editor-find'
 
 const props = withDefaults(defineProps<{ editor: Editor; disabled?: boolean; isDesktop?: boolean }>(), { isDesktop: true })
 const header = useAppHeader()
+const shortcuts = useAppShortcuts()
 const open = ref(false)
 const showReplace = ref(false)
 const searchInput = ref('')
@@ -15,6 +16,7 @@ const replacement = ref('')
 const result = shallowRef<MemoFindState>()
 const error = ref('')
 const notice = ref('')
+const desktopInput = useTemplateRef<{ inputRef?: HTMLInputElement }>('desktopInput')
 const mobileInput = useTemplateRef<{ inputRef?: HTMLInputElement }>('mobileInput')
 const count = computed(() => result.value?.matches.length ?? 0)
 const editable = computed(() => !props.disabled && props.editor.isEditable)
@@ -57,7 +59,9 @@ function reset() {
 function show() {
   if (props.disabled) return
   open.value = true
-  if (!props.isDesktop) {
+  if (props.isDesktop) {
+    void nextTick(() => desktopInput.value?.inputRef?.focus())
+  } else {
     header.setMode('find')
     void nextTick(() => mobileInput.value?.inputRef?.focus())
   }
@@ -90,13 +94,6 @@ function onSearchKey(event: KeyboardEvent) {
   if (searchInput.value !== appliedQuery.value || caseSensitive.value !== result.value?.caseSensitive || !appliedQuery.value) search()
   else move(event.shiftKey ? -1 : 1)
 }
-function onShortcut(event: KeyboardEvent) {
-  if (props.disabled || props.editor.isDestroyed || !props.editor.view.hasFocus() || event.isComposing || props.editor.view.composing) return
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
-    event.preventDefault()
-    show()
-  }
-}
 watch(open, value => {
   if (!value) {
     header.clearMode('find')
@@ -113,13 +110,11 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
 onMounted(() => {
   if (!memoFindKey.getState(props.editor.state)) { props.editor.registerPlugin(memoFindPlugin()); registered = true }
   props.editor.on('transaction', sync)
-  window.addEventListener('keydown', onShortcut, { capture: true })
   sync()
 })
 onBeforeUnmount(() => {
   if (searchTimer) clearTimeout(searchTimer)
   header.clearMode('find')
-  window.removeEventListener('keydown', onShortcut, { capture: true })
   props.editor.off('transaction', sync)
   if (!props.editor.isDestroyed && registered) props.editor.unregisterPlugin(memoFindKey)
 })
@@ -129,14 +124,14 @@ defineExpose({ show, close })
 <template>
   <!-- 데스크톱: 헤더 팝오버 -->
   <UPopover v-if="isDesktop" v-model:open="open" :content="{ align: 'end' }">
-    <UTooltip text="문서에서 찾기·바꾸기">
+    <UTooltip :text="`문서에서 찾기·바꾸기 (${shortcuts.formatHint('find-in-memo')})`">
       <UButton icon="i-material-symbols-find-replace" color="neutral" variant="ghost" class="size-8 shrink-0 justify-center" aria-label="문서에서 찾기·바꾸기" :disabled="disabled" data-testid="memo-find-open" />
     </UTooltip>
     <template #content>
       <div class="w-88 max-w-[calc(100vw-2rem)] space-y-3 p-3" data-testid="memo-find-panel">
         <h2 class="text-sm font-medium">문서에서 찾기·바꾸기</h2>
         <form class="flex gap-2" @submit.prevent="search">
-          <UInput v-model="searchInput" aria-label="찾을 내용" placeholder="찾을 내용" autofocus :maxlength="1000" class="min-w-0 flex-1" data-testid="memo-find-query-input" @keydown="onSearchKey" @compositionstart="composing = true" @compositionend="composing = false" />
+          <UInput ref="desktopInput" v-model="searchInput" aria-label="찾을 내용" placeholder="찾을 내용" autofocus :maxlength="1000" class="min-w-0 flex-1" data-testid="memo-find-query-input" @keydown="onSearchKey" @compositionstart="composing = true" @compositionend="composing = false" />
           <UButton type="submit" :disabled="!searchInput" data-testid="memo-find-search">찾기</UButton>
         </form>
         <div class="flex items-center justify-between gap-2">

@@ -6,6 +6,7 @@ import type { MemoOutlineEntry } from '~/utils/memo-outline'
 
 const props = withDefaults(defineProps<{ editor: Editor; disabled?: boolean; isDesktop?: boolean }>(), { isDesktop: true })
 const emit = defineEmits<{ count: [value: number] }>()
+const shortcuts = useAppShortcuts()
 const open = ref(false)
 const entries = shallowRef<MemoOutlineEntry[]>([])
 const collapsed = shallowRef<ReadonlySet<number>>(new Set())
@@ -24,6 +25,11 @@ function show() {
 
 function close() {
   open.value = false
+}
+
+function toggleOpen() {
+  if (open.value) close()
+  else show()
 }
 
 function toggle(entry: MemoOutlineEntry) {
@@ -64,13 +70,13 @@ watch(() => props.disabled, (disabled) => {
 
 onMounted(() => { sync(); props.editor.on('transaction', sync); window.addEventListener('keydown', onFind, { capture: true }) })
 onBeforeUnmount(() => { props.editor.off('transaction', sync); window.removeEventListener('keydown', onFind, { capture: true }) })
-defineExpose({ show, close })
+defineExpose({ show, close, toggle: toggleOpen, expandAll })
 </script>
 
 <template>
   <!-- 데스크톱: 헤더 팝오버 -->
   <UPopover v-if="isDesktop" v-model:open="open" :content="{ align: 'end' }">
-    <UTooltip text="목차·접기">
+    <UTooltip :text="`목차·접기 (${shortcuts.formatHint('toggle-outline')})`">
       <UButton
         icon="i-material-symbols-format-list-bulleted"
         color="neutral"

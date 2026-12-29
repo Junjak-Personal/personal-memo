@@ -2,13 +2,17 @@
 const route = useRoute()
 const documentPending = useState('memo-document-pending', () => false)
 const header = useAppHeader()
+const shortcuts = useAppShortcuts()
 const contextActive = computed(() => header.mode.value !== 'normal')
 const flushBottom = computed(() => route.meta.flushBottom === true)
+
+shortcuts.mountGlobalListener()
 </script>
 
 <template>
   <UDashboardGroup unit="rem" storage="local">
     <AppSidebar />
+    <ShortcutsHelpModal />
     <!-- 페이지 페이드는 본문에만 적용한다 — 헤더와 목록 버튼은 화면이 바뀌어도 그대로 둔다. -->
     <UDashboardPanel
       id="main"
@@ -38,7 +42,9 @@ const flushBottom = computed(() => route.meta.flushBottom === true)
                 <UDashboardSidebarToggle icon="i-lucide-chevrons-right" class="relative size-9 shrink-0 justify-center before:content-[''] before:absolute before:-inset-1" data-testid="app-sidebar-toggle" />
               </template>
               <template #leading>
-                <UDashboardSidebarCollapse data-testid="app-sidebar-collapse" />
+                <UTooltip :text="`사이드바 토글 (${shortcuts.formatHint('toggle-sidebar')})`">
+                  <UDashboardSidebarCollapse data-testid="app-sidebar-collapse" />
+                </UTooltip>
               </template>
               <template #title>
                 <span id="app-header-title" class="block min-w-0 truncate" />

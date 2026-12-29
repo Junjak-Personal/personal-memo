@@ -38,7 +38,7 @@ const { copyMemoAddress } = usePublicMemo()
 
 const { tree, error: treeError, ensure, refresh, setFolderOrder } = useMemoTree()
 const { moveToTrash, notifyMoved } = useMemoTrashActions()
-const { creating, creationItems } = useCreateMemo()
+const { creating, createInFolder, creationItems } = useCreateMemo()
 const queue = useStructureQueue()
 const folders = useFolderActions({ onRelocated: relocate })
 const dnd = useTreeDragDrop({ onRelocated: relocate, onReorder, pinned: (key) => key === TODO_FOLDER })
@@ -46,6 +46,7 @@ const todo = useTodo()
 const activeMemo = useActiveMemo()
 const navigation = useMemoNavigation()
 const header = useAppHeader()
+const shortcuts = useAppShortcuts()
 const quickSwitch = useTemplateRef<{ show: () => void }>('quickSwitch')
 const templatesDialog = useTemplateRef<{ show: (folder?: string) => Promise<void> }>('templatesDialog')
 const folderPublicDialog = useTemplateRef<{ show: (path: string, value: boolean) => Promise<void> }>('folderPublicDialog')
@@ -54,6 +55,7 @@ const folderPublicRequest = ref<{ path: string; value: boolean } | null>(null)
 
 const mobileMenu = useMobileMenuNavigation()
 const sidebarOpen = mobileMenu.open
+const sidebarCollapsed = ref(false)
 const expanded = ref<string[]>([])
 const searchInput = ref('')
 const appliedQuery = ref('')
@@ -113,6 +115,7 @@ const hasTodayEvent = computed(
 
 interface FooterLink {
   label: string
+  tooltip?: string
   icon: string
   testId: string
   to: string
@@ -120,10 +123,14 @@ interface FooterLink {
   chip?: { text?: string }
 }
 
+/** 터치 화면에서는 끌기와 데스크톱 전용 단축키 안내를 켜지 않는다 — 스크롤과 다투고 iOS 웹뷰에서 불필요하다 */
+const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+
 /** 하단 아이콘 줄 (2026-10-18 — 글자 버튼 6개가 정신없어 자주 쓰는 셋만 아이콘으로, 나머지는 ⋯ 메뉴) */
 const links = computed<FooterLink[]>(() => [
   {
     label: openTodos.value ? `할 일 ${openTodos.value}개` : '할 일',
+    tooltip: `${openTodos.value ? `할 일 ${openTodos.value}개` : '할 일'} (${shortcuts.formatHint('go-todo')})`,
     icon: 'i-material-symbols-checklist',
     to: '/todo',
     testId: 'sidebar-todo-link',
@@ -131,6 +138,7 @@ const links = computed<FooterLink[]>(() => [
   },
   {
     label: hasTodayEvent.value ? '캘린더 (오늘 일정 있음)' : '캘린더',
+    tooltip: `${hasTodayEvent.value ? '캘린더 (오늘 일정 있음)' : '캘린더'} (${shortcuts.formatHint('go-calendar')})`,
     icon: 'i-material-symbols-calendar-month-outline',
     to: '/calendar',
     testId: 'sidebar-calendar-link',
@@ -143,6 +151,7 @@ const links = computed<FooterLink[]>(() => [
 const moreMenu: SidebarMenuItem[] = [
   { label: '동기화·새로고침', icon: 'i-material-symbols-sync', testId: 'sidebar-sync-button', onSelect: () => { sidebarOpen.value = false; header.openSyncSheet() } },
   { label: '내 템플릿', icon: 'i-material-symbols-note-stack-outline', testId: 'sidebar-templates-button', onSelect: () => void showTemplates() },
+  ...(!coarsePointer ? [{ label: '단축키', icon: 'i-material-symbols-keyboard-outline', testId: 'sidebar-shortcuts-button', onSelect: () => { sidebarOpen.value = false; shortcuts.openHelp() } }] : []),
   { label: '휴지통', icon: 'i-material-symbols-delete-outline', to: '/trash', testId: 'sidebar-trash-link' },
   { label: 'AI 연결', icon: 'i-material-symbols-smart-toy-outline', to: '/ai', testId: 'sidebar-ai-link' },
   { label: '로그아웃', icon: 'i-material-symbols-logout', testId: 'sidebar-logout-button', onSelect: () => void logout() },
@@ -150,8 +159,6 @@ const moreMenu: SidebarMenuItem[] = [
 /** 메뉴 안의 화면에 있으면 ⋯ 를 켜진 것으로 */
 const moreActive = computed(() => moreMenu.some((item) => item.to && route.path.startsWith(String(item.to))))
 
-/** 터치 화면에서는 끌기를 켜지 않는다 — 스크롤과 다투고 iOS 웹뷰에서 믿을 수 없다 */
-const coarsePointer = window.matchMedia('(pointer: coarse)').matches
 const LONG_PRESS_MS = 700
 // 길게 누른 손가락을 뗄 때 생기는 click 으로 메모가 열리거나 폴더가 접히지 않게 한다.
 let pressedMenuRow: string | null = null
@@ -218,6 +225,22 @@ const removeMenuHooks = [
 function menuMemoId(to: RouteLocationNormalized) {
   return to.path.startsWith('/m/') && typeof to.params.id === 'string' ? to.params.id : null
 }
+
+function toggleSidebarByShortcut() {
+  if (window.matchMedia('(min-width: 1024px)').matches) {
+    sidebarCollapsed.value = !sidebarCollapsed.value
+  } else {
+    sidebarOpen.value = !sidebarOpen.value
+  }
+}
+
+useShortcutHandlers({
+  'toggle-sidebar': toggleSidebarByShortcut,
+  'new-memo': () => {
+    sidebarOpen.value = false
+    void createInFolder(currentFolder.value, { autofocus: true })
+  },
+})
 
 onMounted(async () => {
   void navigation.ensure()
@@ -709,6 +732,7 @@ async function logout() {
 <template>
   <UDashboardSidebar
     v-model:open="sidebarOpen"
+    v-model:collapsed="sidebarCollapsed"
     collapsible
     resizable
     mode="slideover"
@@ -779,7 +803,7 @@ async function logout() {
             />
           </UTooltip>
           <UDropdownMenu :items="creationItems(currentFolder, showTemplates)" :content="{ align: 'end' }">
-            <UTooltip text="새 메모">
+            <UTooltip :text="`새 메모 (${shortcuts.formatHint('new-memo')})`">
               <UButton
                 icon="i-material-symbols-add"
                 color="neutral"
@@ -821,7 +845,7 @@ async function logout() {
           />
         </template>
       </UInput>
-      <UTooltip text="최근 메모·즐겨찾기 (⌘K / Ctrl+K)">
+      <UTooltip :text="`최근 메모·즐겨찾기 (${shortcuts.formatHint('quick-search')})`">
         <UButton
           type="button"
           icon="i-material-symbols-manage-search"
@@ -982,7 +1006,7 @@ async function logout() {
         </div>
         <!-- 아이콘 한 줄 — 할 일·캘린더·태그 + ⋯(휴지통·AI 연결·로그아웃). 이름은 PC 툴팁과 aria-label -->
         <nav class="flex items-center justify-around" aria-label="메모 탐색" data-testid="sidebar-navigation">
-          <UTooltip v-for="link in links" :key="link.testId" :text="link.label">
+          <UTooltip v-for="link in links" :key="link.testId" :text="link.tooltip ?? link.label">
             <UButton
               :to="link.to"
               color="neutral"

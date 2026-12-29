@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { memoPath } from '~/utils/memo-path'
+import { clearMemoAutofocus, consumeMemoAutofocus } from '~/utils/url-actions'
 import { useCreateMemo } from './useCreateMemo'
 
 async function settle() {
@@ -68,5 +69,17 @@ describe('새 메모와 템플릿 생성 선택', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect(refresh).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('URL 액션 옵션(title, content, replace, autofocus)으로 메모를 만들고 히스토리를 교체한다', async () => {
+    clearMemoAutofocus()
+    const state = useCreateMemo()
+    await state.createMemo('업무', { title: '회의록', content: '안건 정리', replace: true, autofocus: true, rethrow: true })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/memos', {
+      method: 'POST', body: { folder: '업무', title: '회의록', content: '안건 정리', date: null, dateEnd: null },
+    })
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/m/new-id', { replace: true })
+    expect(consumeMemoAutofocus('new-id')).toBe(true)
+    expect(consumeMemoAutofocus('new-id')).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import type { MemoPasteMode } from '~/utils/editor-paste'
 
 const FolderPickDialog = defineAsyncComponent(() => import('~/components/FolderPickDialog.vue'))
+const MemoBlogExportDialog = defineAsyncComponent(() => import('./MemoBlogExportDialog.vue'))
 const MemoHistoryDialog = defineAsyncComponent(() => import('./MemoHistoryDialog.vue'))
 const MemoSaveTemplateDialog = defineAsyncComponent(() => import('./MemoSaveTemplateDialog.vue'))
 
@@ -22,6 +23,9 @@ const props = withDefaults(defineProps<{
   canBlockMove?: boolean
   canPaste?: boolean
   currentContent?: () => string
+  tags?: () => string[]
+  date?: () => string | null
+  created?: () => string | null
   openSource?: () => Promise<void>
   openFind?: () => void
   openOutline?: () => void
@@ -43,11 +47,13 @@ const share = usePublicMemo()
 const navigation = useMemoNavigation()
 const sync = useMemoSync()
 const header = useAppHeader()
+const blogExportDialog = useTemplateRef<{ show: () => void }>('blogExportDialog')
 const historyDialog = useTemplateRef<{ show: () => Promise<void> }>('historyDialog')
 const saveTemplateDialog = useTemplateRef<{ show: () => void }>('saveTemplateDialog')
 
 const drawerOpen = ref(false)
 const moveOpen = ref(false)
+const blogExportOpen = ref(false)
 const historyOpen = ref(false)
 const saveTemplateOpen = ref(false)
 const removing = ref(false)
@@ -76,6 +82,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
     { label: copyLabel, icon: 'i-material-symbols-link', slot: 'copy-link', onSelect: () => void share.copyMemoAddress(props.memoId()) },
     { label: '수정 이력', icon: 'i-material-symbols-history', onSelect: openHistory },
     ...(props.openSource ? [{ label: 'Markdown 원문 편집', icon: 'i-material-symbols-code', onSelect: () => void props.openSource?.() }] : []),
+    ...(props.currentContent ? [{ label: '블로그 초안 내보내기', icon: 'i-material-symbols-open-in-new', onSelect: openBlogExport }] : []),
     { label: '템플릿으로 저장', icon: 'i-material-symbols-note-stack-add-outline', onSelect: openSaveTemplate },
   ],
   done.value === null
@@ -94,6 +101,11 @@ const items = computed<DropdownMenuItem[][]>(() => [
 function runFromDrawer(action: () => void | Promise<void>) {
   drawerOpen.value = false
   void nextTick(() => void action())
+}
+
+function openBlogExport() {
+  if (blogExportDialog.value) blogExportDialog.value.show()
+  else blogExportOpen.value = true
 }
 
 function openHistory() {
@@ -329,6 +341,17 @@ async function remove() {
                 Markdown 원문 편집
               </UButton>
               <UButton
+                v-if="currentContent"
+                icon="i-material-symbols-open-in-new"
+                color="neutral"
+                variant="ghost"
+                class="min-h-10 w-full justify-start gap-2.5 px-3"
+                data-testid="memo-sheet-blog-export"
+                @click="runFromDrawer(openBlogExport)"
+              >
+                블로그 초안 내보내기
+              </UButton>
+              <UButton
                 icon="i-material-symbols-note-stack-add-outline"
                 color="neutral"
                 variant="ghost"
@@ -371,6 +394,19 @@ async function remove() {
   </template>
 
   <FolderPickDialog v-if="moveOpen" v-model:open="moveOpen" title="폴더 이동" :current="folder" @pick="move" />
+  <MemoBlogExportDialog
+    v-if="blogExportOpen && props.currentContent"
+    ref="blogExportDialog"
+    auto-open
+    :memo-id="props.memoId"
+    :title="props.title"
+    :folder="folder"
+    :tags="props.tags ?? (() => [])"
+    :date="props.date ?? (() => null)"
+    :created="props.created ?? (() => null)"
+    :current-content="props.currentContent"
+    @closed="blogExportOpen = false"
+  />
   <MemoHistoryDialog v-if="historyOpen" ref="historyDialog" auto-open :memo-id="props.memoId" :version="props.version" :flush="props.flush" :current-content="props.currentContent" :current-title="props.title" @closed="historyOpen = false" />
   <MemoSaveTemplateDialog v-if="saveTemplateOpen" ref="saveTemplateDialog" auto-open :memo-id="props.memoId" :version="props.version" :flush="props.flush" :title="props.title" @closed="saveTemplateOpen = false" />
 </template>

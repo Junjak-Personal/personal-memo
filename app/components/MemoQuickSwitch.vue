@@ -2,7 +2,7 @@
 import type { MemoMeta, SearchHit } from '#shared/types/memo'
 import { isNavigationFailure } from 'vue-router'
 import { screenScope } from '~/utils/last-screen'
-import { createMemoQuickSearch, quickSelection, quickSwitchKey, shouldRefreshQuickSwitchTree, type MemoQuickSearchState } from '~/utils/memo-navigation'
+import { createMemoQuickSearch, quickSelection, shouldRefreshQuickSwitchTree, type MemoQuickSearchState } from '~/utils/memo-navigation'
 
 interface Row { memo: MemoMeta; group: string; snippet?: string }
 
@@ -10,6 +10,7 @@ const navigation = useMemoNavigation()
 const { tree, refresh: refreshTree, error: treeError, refreshedAt: treeRefreshedAt } = useMemoTree()
 const { session } = useUserSession()
 const route = useRoute()
+const shortcuts = useAppShortcuts()
 const visible = ref(false)
 const query = ref('')
 const selected = ref(0)
@@ -115,15 +116,6 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-function onShortcut(event: KeyboardEvent) {
-  if (!quickSwitchKey(event) || !screenScope(session.value)) return
-  // 에디터의 링크 단축키보다 먼저 받는다. 일반 K·한글 조합 입력은 가로채지 않는다.
-  event.preventDefault()
-  event.stopImmediatePropagation()
-  if (visible.value) close()
-  else show()
-}
-
 async function openMemo(memo: MemoMeta) {
   if (opening.value) return
   const scope = screenScope(session.value)
@@ -149,8 +141,22 @@ function retry() {
   else void refreshNavigation(true)
 }
 
-onMounted(() => window.addEventListener('keydown', onShortcut, { capture: true }))
-onBeforeUnmount(() => { window.removeEventListener('keydown', onShortcut, { capture: true }); close() })
+useShortcutHandlers({
+  'quick-search': () => {
+    if (!screenScope(session.value)) return false
+    if (visible.value) close()
+    else show()
+  },
+})
+
+watch(shortcuts.quickSearchTrigger, () => {
+  if (shortcuts.consumeQuickSearch()) show()
+})
+
+onMounted(() => {
+  if (shortcuts.consumeQuickSearch()) show()
+})
+onBeforeUnmount(() => { close() })
 // 로그인 변경은 외부 이벤트다. 이전 검색 본문과 메모 선택을 즉시 없앤다.
 watch(() => screenScope(session.value), () => close(), { flush: 'sync' })
 defineExpose({ show })
@@ -165,7 +171,7 @@ defineExpose({ show })
     @update:open="value => value ? show() : close()"
   >
     <template #body>
-      <div class="space-y-3" data-testid="memo-quick-switch">
+      <div class="space-y-3" data-shortcut-modal="quick-search" data-testid="memo-quick-switch">
         <UInput
           ref="input"
           :model-value="query"

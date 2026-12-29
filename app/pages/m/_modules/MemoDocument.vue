@@ -26,6 +26,7 @@ import { MemoOutlineExtension } from '~/utils/memo-outline'
 import { createDrawing, drawingMarkdown, type DrawingSize } from '~/utils/memo-drawing'
 import { type MemoDraft, markDraftConflict, notifyDraftRemoved, notifyDraftUpserted, notifyMemoSaved, removeDraft, removeSavedDraft, writeDraft } from '~/utils/memo-drafts'
 import { checkActiveMemoRefresh, defaultMemoRawFetcher, memoEtags } from '~/utils/memo-refresh'
+import { consumeMemoAutofocus } from '~/utils/url-actions'
 import { AttachmentDownload, AttachmentUpload } from './editor/AttachmentUploadExtension'
 import { ImageUpload } from './editor/ImageUploadExtension'
 import { blockHandleOptions, blockHandleUi } from './editor/drag-handle-options'
@@ -116,8 +117,9 @@ const titleRef = useTemplateRef<HTMLTextAreaElement>('titleRef')
 // 타입을 적는다 — 템플릿이 autosave 를 쓰고 autosave 가 editorRef 를 써서 추론이 순환한다
 const editorRef = useTemplateRef<{ editor?: Editor }>('editorRef')
 const findReplaceRef = useTemplateRef<{ show: () => void; close: () => void }>('findReplaceRef')
-const outlineRef = useTemplateRef<{ show: () => void; close: () => void }>('outlineRef')
+const outlineRef = useTemplateRef<{ show: () => void; close: () => void; toggle: () => void; expandAll: () => void }>('outlineRef')
 const blockMoveRef = useTemplateRef<{ enter: () => void; finish: () => void }>('blockMoveRef')
+const sourceDialogRef = useTemplateRef<{ requestClose: () => void }>('sourceDialogRef')
 const outlineCount = ref(0)
 const showHeaderTitle = ref(false)
 let titleObserver: IntersectionObserver | null = null
@@ -304,6 +306,26 @@ const editorProps = {
     !moved && insertImageFiles([...(event.dataTransfer?.files ?? [])], view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
 }
 
+useShortcutHandlers({
+  'find-in-memo': (event) => {
+    const editor = editorRef.value?.editor
+    if (blockMoveActive.value || sourceOpen.value || !editor || editor.isDestroyed) return false
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('[data-testid="sidebar-search-input"]')) return false
+    outlineRef.value?.expandAll()
+    findReplaceRef.value?.show()
+  },
+  'toggle-outline': () => {
+    if (blockMoveActive.value || sourceOpen.value || outlineCount.value === 0) return false
+    outlineRef.value?.toggle()
+  },
+  'toggle-source': () => {
+    if (!memo.value || memo.value.unreadable || blockMoveActive.value) return false
+    if (sourceOpen.value) sourceDialogRef.value?.requestClose()
+    else void openSource()
+  },
+})
+
 onMounted(() => {
   if (restoredFallback) return
   // Suspense가 실제로 붙인 문서만 완료한다. 취소되어 버려진 async branch는 mounted되지 않는다.
@@ -387,6 +409,10 @@ function finishEditorOpening(top: number, tries = 30) {
     if (top !== 0) root.closest('[data-slot="body"]')?.scrollTo({ top })
     bridge.attach(editor)
     startup.memoReady(openingMemoId)
+    if (consumeMemoAutofocus(openingMemoId) && !memo.value?.unreadable && !sourceOpen.value) {
+      if (title.value.trim() || content.value.trim()) editor.commands.focus('end')
+      else titleRef.value?.focus()
+    }
   }
   else if (tries > 0) requestAnimationFrame(() => finishEditorOpening(top, tries - 1))
 }
@@ -1218,7 +1244,7 @@ function showTableBubble({ editor, view, state }: MenuContext) {
         </template>
       </UModal>
     </UEditor>
-    <MemoSourceDialog v-if="sourceOpen" v-model:open="sourceOpen" :content="sourceContent" :baseline="sourceMemo?.content" :saving="sourceSaving" :error="sourceError" @change="preserveSource" @submit="saveSource" @close="discardSource" />
+    <MemoSourceDialog v-if="sourceOpen" ref="sourceDialogRef" v-model:open="sourceOpen" :content="sourceContent" :baseline="sourceMemo?.content" :saving="sourceSaving" :error="sourceError" @change="preserveSource" @submit="saveSource" @close="discardSource" />
     <MemoBacklinks v-if="memo && !error && !memo.unreadable" :memo-id="liveMemoId" />
   </div>
 </template>

@@ -31,15 +31,18 @@ watch(open, value => {
   draft.value = value ? props.content : ''
 }, { immediate: true })
 watch(draft, value => { if (open.value && !props.saving) emit('change', value) })
+defineExpose({ requestClose })
 </script>
 
 <template>
   <UModal :open="open" title="Markdown 원문 편집" description="입력한 Markdown을 원문 그대로 저장합니다. 지원하지 않는 문법은 편집 화면에서 다르게 보일 수 있습니다." :dismissible="!saving && !submitting" :close="!saving && !submitting" :ui="{ content: 'sm:max-w-4xl', body: 'min-h-0' }" @update:open="onOpen">
     <template #body>
-      <UTextarea v-model="draft" :rows="16" :disabled="saving" :spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Markdown 본문 원문" class="w-full" :ui="{ base: 'min-h-64 max-h-[60dvh] resize-y font-mono text-sm' }" data-testid="memo-source-content-input" @keydown="onKey" />
-      <p class="mt-2 text-xs text-muted">{{ draft.length.toLocaleString('ko-KR') }}자 · Ctrl/Cmd+Enter로 저장</p>
-      <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mt-3" data-testid="memo-source-error" />
-      <UAlert v-if="confirmDiscard" color="warning" variant="subtle" title="저장하지 않은 변경 내용이 있습니다" description="계속 편집하거나 변경 내용을 버리고 닫을 수 있습니다." class="mt-3" data-testid="memo-source-discard-warning" />
+      <div data-shortcut-modal="toggle-source">
+        <UTextarea v-model="draft" :rows="16" :disabled="saving" :spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Markdown 본문 원문" class="w-full" :ui="{ base: 'min-h-64 max-h-[60dvh] resize-y font-mono text-sm' }" data-testid="memo-source-content-input" @keydown="onKey" />
+        <p class="mt-2 text-xs text-muted">{{ draft.length.toLocaleString('ko-KR') }}자 · Ctrl/Cmd+Enter로 저장</p>
+        <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mt-3" data-testid="memo-source-error" />
+        <UAlert v-if="confirmDiscard" color="warning" variant="subtle" title="저장하지 않은 변경 내용이 있습니다" description="계속 편집하거나 변경 내용을 버리고 닫을 수 있습니다." class="mt-3" data-testid="memo-source-discard-warning" />
+      </div>
     </template>
     <template #footer>
       <div class="flex w-full flex-wrap justify-end gap-2">

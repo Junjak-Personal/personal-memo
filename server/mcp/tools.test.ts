@@ -14,21 +14,46 @@ let client: Client
 const notify = vi.fn()
 const notifyRemoved = vi.fn()
 const log = vi.fn()
+const logTool = vi.fn()
 const createImageUpload = vi.fn((memoId: string) => ({ url: `http://memo.test/mcp/uploads/t-${memoId}`, expiresAt: Date.UTC(2026, 9, 16, 1, 10) }))
+const createImageDownload = vi.fn(({ memoId, relPath, original }: { memoId: string; relPath: string; original: boolean }) => ({
+  url: `http://memo.test/mcp/downloads/d-${memoId}-${original ? 'orig' : 'disp'}-${relPath.split('/').at(-1)}`,
+  expiresAt: Date.UTC(2026, 9, 16, 1, 20),
+}))
+
+const PNG_1X1 = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde,
+])
+const JPG_ORIG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'memo-mcp-'))
   await mkdir(join(root, 'memos'))
   store = new MemoStore(join(root, 'memos'))
   await store.init()
-  const server = buildMcpServer({ store, issuer: 'https://memo.test', notify, notifyRemoved, log, client: 'claude.ai', createImageUpload })
+  const server = buildMcpServer({
+    store,
+    issuer: 'https://memo.test',
+    notify,
+    notifyRemoved,
+    log,
+    logTool,
+    client: 'claude.ai',
+    createImageUpload,
+    createImageDownload,
+  })
   const [a, b] = InMemoryTransport.createLinkedPair()
   client = new Client({ name: 'test', version: '1' })
   await Promise.all([server.connect(a), client.connect(b)])
   notify.mockClear()
   notifyRemoved.mockClear()
   log.mockClear()
+  logTool.mockClear()
   createImageUpload.mockClear()
+  createImageDownload.mockClear()
 })
 
 afterEach(async () => {
@@ -54,6 +79,7 @@ describe('MCP 도구', () => {
       [
         'calendar',
         'create_folder',
+        'create_image_download',
         'create_image_upload',
         'create_memo',
         'insert_diagram',
@@ -68,6 +94,7 @@ describe('MCP 도구', () => {
       ].sort(),
     )
     expect(tools.find((t) => t.name === 'read_memo')?.annotations?.readOnlyHint).toBe(true)
+    expect(tools.find((t) => t.name === 'create_image_download')?.annotations?.readOnlyHint).toBe(true)
     expect(tools.find((t) => t.name === 'trash_memo')?.annotations?.destructiveHint).toBe(true)
   })
 
@@ -240,12 +267,92 @@ describe('MCP 도구', () => {
     expect(createImageUpload).toHaveBeenCalledTimes(1)
   })
 
+  it('이미지 내려받기 링크 — 단건·전체·원본·링크 입력을 지원하고 미참조·경로 이탈은 거절한다', async () => {
+    await call('create_folder', { name: '블로그' })
+    const memo = (await call('create_memo', { folder: '블로그', title: '포스트 초안', content: '초기 본문\n' })).data
+    const first = await store.saveImage(memo.id, PNG_1X1, JPG_ORIG)
+    const second = await store.saveImage(memo.id, PNG_1X1)
+    const unreferenced = await store.saveImage(memo.id, PNG_1X1)
+
+    const current = (await call('read_memo', { id: memo.id })).data
+    await call('update_memo', {
+      id: memo.id,
+      version: current.version,
+      content: `첫 번째 ![one](${first.src})\n\n<img src="${second.src}" alt="two" width="400">\n`,
+    })
+
+    // src 생략 시 본문이 참조하는 모든 이미지 링크를 한 번에 발급 (미참조 이미지는 제외)
+    const all = await call('create_image_download', { id: `https://memo.test/m/${memo.id}` })
+    expect(all.isError, all.text).toBe(false)
+    expect(all.data.memoId).toBe(memo.id)
+    expect(all.data.original).toBe(false)
+    expect(all.data.images).toHaveLength(2)
+    expect(all.data.images.map((item: { src: string }) => item.src)).toEqual([first.src, second.src])
+    expect(all.data.images[0]).toMatchObject({
+      src: first.src,
+      path: `블로그/${first.src}`,
+      contentType: 'image/png',
+      size: PNG_1X1.byteLength,
+      original: false,
+      expiresAt: '2026-10-16T01:20:00.000Z',
+    })
+    expect((await store.get(memo.id)).public).toBe(false)
+    expect(logTool).toHaveBeenCalledWith(expect.objectContaining({
+      tool: 'create_image_download',
+      mode: 'read',
+      memoId: memo.id,
+      count: 2,
+      original: false,
+    }))
+
+    // 단건 src + original: true
+    createImageDownload.mockClear()
+    const orig = await call('create_image_download', { id: memo.id, src: first.src, original: true })
+    expect(orig.isError, orig.text).toBe(false)
+    expect(orig.data.images).toHaveLength(1)
+    expect(orig.data.images[0]).toMatchObject({
+      src: first.src,
+      contentType: 'image/jpeg',
+      size: JPG_ORIG.byteLength,
+      original: true,
+    })
+    expect(createImageDownload).toHaveBeenCalledWith({
+      memoId: memo.id,
+      relPath: `블로그/${first.src}`,
+      original: true,
+    })
+
+    // 미참조 이미지·경로 이탈·존재하지 않는 메모는 모두 거절
+    createImageDownload.mockClear()
+    for (const badSrc of [
+      unreferenced.src,
+      `../${unreferenced.src}`,
+      `assets/../../블로그/${first.src}`,
+      `..\\${first.src}`,
+      `${first.src}\0.png`,
+      '/etc/passwd',
+    ]) {
+      const denied = await call('create_image_download', { id: memo.id, src: badSrc })
+      expect(denied.isError, `should reject ${badSrc}`).toBe(true)
+    }
+    expect((await call('create_image_download', { id: '01NOTEXIST0000000000000000' })).isError).toBe(true)
+    expect(createImageDownload).not.toHaveBeenCalled()
+
+    // 이미지가 없는 메모는 빈 목록 반환
+    const emptyMemo = (await call('create_memo', { title: '글만 있음', content: '본문' })).data
+    const empty = await call('create_image_download', { id: emptyMemo.id })
+    expect(empty.isError).toBe(false)
+    expect(empty.data.images).toEqual([])
+  })
+
   it('링크를 만들 수 없는 곳에서는 이미지 도구를 두지 않는다', async () => {
     const server = buildMcpServer({ store })
     const [a, b] = InMemoryTransport.createLinkedPair()
     const bare = new Client({ name: 'bare', version: '1' })
     await Promise.all([server.connect(a), bare.connect(b)])
-    expect((await bare.listTools()).tools.map((t) => t.name)).not.toContain('create_image_upload')
+    const names = (await bare.listTools()).tools.map((t) => t.name)
+    expect(names).not.toContain('create_image_upload')
+    expect(names).not.toContain('create_image_download')
     await bare.close()
   })
 

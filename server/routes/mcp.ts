@@ -50,6 +50,7 @@ export default defineEventHandler(async (event) => {
 
   const sync = useCalendarSync()
   const uploads = useImageUploads()
+  const downloads = useImageDownloads()
   const client = new URL(claims.cid).host
   const server = buildMcpServer({
     store: await useMemoStore(),
@@ -62,6 +63,10 @@ export default defineEventHandler(async (event) => {
     createImageUpload: (memoId) => {
       const { token: upload, expiresAt } = uploads.create({ memoId, family: claims.fam, client })
       return { url: `${issuer}/mcp/uploads/${upload}`, expiresAt }
+    },
+    createImageDownload: ({ memoId, relPath, original }) => {
+      const { token: download, expiresAt } = downloads.create({ memoId, relPath, original, family: claims.fam, client })
+      return { url: `${issuer}/mcp/downloads/${download}`, expiresAt }
     },
   })
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })

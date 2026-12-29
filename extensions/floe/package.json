@@ -1,0 +1,85 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "personal-memo",
+  "title": "Personal Memo",
+  "description": "Quickly capture, search, and manage todos in Personal Memo directly from Floe.",
+  "icon": "icon.png",
+  "author": "junjak",
+  "platforms": ["macOS"],
+  "categories": ["Productivity"],
+  "license": "MIT",
+  "preferences": [
+    {
+      "name": "baseUrl",
+      "type": "textfield",
+      "required": true,
+      "title": "서버 주소 (Base URL)",
+      "description": "Personal Memo 서버 주소 (예: https://memo.jun-devlog.win)",
+      "placeholder": "https://memo.jun-devlog.win",
+      "default": "https://memo.jun-devlog.win"
+    },
+    {
+      "name": "password",
+      "type": "password",
+      "required": true,
+      "title": "비밀번호",
+      "description": "Personal Memo 로그인 비밀번호 (Floe 키체인에 저장되며 로그에 출력되지 않습니다)",
+      "placeholder": "비밀번호 입력"
+    },
+    {
+      "name": "defaultFolder",
+      "type": "textfield",
+      "required": false,
+      "title": "기본 폴더 (선택)",
+      "description": "빠른 메모 기본 저장 폴더 경로 (비워두면 최상위 루트)",
+      "placeholder": "비워두면 최상위 (예: 업무)",
+      "default": ""
+    }
+  ],
+  "commands": [
+    {
+      "name": "quick-memo",
+      "title": "새 메모 작성",
+      "subtitle": "Personal Memo",
+      "description": "빠른 메모를 즉시 저장하거나 폼에서 폴더·태그와 함께 작성합니다",
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "text",
+          "placeholder": "빠른 메모 내용 (비워두면 폼 열림)",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "search-memos",
+      "title": "메모 검색",
+      "subtitle": "Personal Memo",
+      "description": "메모 제목·본문·#태그를 검색하고 마크다운을 미리 봅니다",
+      "mode": "view"
+    },
+    {
+      "name": "todos",
+      "title": "할 일",
+      "subtitle": "Personal Memo",
+      "description": "할 일 목록을 확인하고 Enter로 완료 상태를 즉시 전환합니다",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.104.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.10",
+    "@types/react": "^19.2.14",
+    "react": "^19.2.4",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "install:floe": "bun run scripts/install-floe.ts"
+  }
+}

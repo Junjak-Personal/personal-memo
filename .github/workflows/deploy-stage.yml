@@ -1,0 +1,248 @@
+name: Deploy Stage
+
+# 공개 체험용 stage (https://memo-test.jun-devlog.win → 127.0.0.1:4701) 수동 배포 워크플로우.
+# 운영 컨테이너(personal-memo, 4700, /home/junja/apps/personal-memo)와 운영 시크릿은 일절 건드리지 않는다.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-stage
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: '@junjak-personal'
+
+      - name: Install dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Stage demo and healthcheck tests
+        run: |
+          bash -n scripts/deploy-stage.sh
+          bash -n scripts/stage-demo/check-health.sh
+          node --test scripts/stage-demo/seed.test.mjs scripts/stage-demo/check-health.test.mjs
+
+      - name: Build
+        run: pnpm build
+
+      - name: Archive verified Nitro output
+        run: tar -czf "$RUNNER_TEMP/memo-stage-nitro.tar.gz" -C .output .
+
+      - name: Upload verified Nitro output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: memo-stage-nitro-${{ github.sha }}
+          path: ${{ runner.temp }}/memo-stage-nitro.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 1
+
+  deploy-stage:
+    needs: verify
+    # 메모 볼륨과 Cloudflare 터널(memo-test.jun-devlog.win → localhost:4701)은 junserver(n100)에만 있다.
+    runs-on: [self-hosted, n100]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Diagnose existing personal-memo-stage container
+        run: |
+          set +e
+          echo "=== Existing personal-memo-stage container status ==="
+          docker ps -a --filter 'name=^/personal-memo-stage$' --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}\t{{.CreatedAt}}'
+          if docker container inspect personal-memo-stage >/dev/null 2>&1; then
+            docker inspect personal-memo-stage --format '
+          Name={{.Name}}
+          Image={{.Image}}
+          ConfigImage={{.Config.Image}}
+          User={{.Config.User}}
+          Status={{.State.Status}} Running={{.State.Running}} Restarting={{.State.Restarting}}
+          ExitCode={{.State.ExitCode}} OOMKilled={{.State.OOMKilled}} Error={{.State.Error}}
+          StartedAt={{.State.StartedAt}} FinishedAt={{.State.FinishedAt}}
+          RestartCount={{.RestartCount}}
+          MemoryLimit={{.HostConfig.Memory}} NanoCPUs={{.HostConfig.NanoCpus}} PidsLimit={{.HostConfig.PidsLimit}}
+          Health={{if .State.Health}}{{.State.Health.Status}} FailingStreak={{.State.Health.FailingStreak}}{{else}}none{{end}}
+          Ports={{.HostConfig.PortBindings}}
+          Mounts={{range .Mounts}}{{.Source}}->{{.Destination}}({{.RW}}) {{end}}
+          '
+            echo "=== Existing env keys only (no values) ==="
+            docker inspect personal-memo-stage --format '{{range .Config.Env}}{{println .}}{{end}}' | sed 's/=.*//'
+            echo "=== Last 40 log lines ==="
+            docker logs --tail 40 --timestamps personal-memo-stage 2>&1
+          else
+            echo "personal-memo-stage container does not exist"
+          fi
+          echo "=== Port 4701 listener ==="
+          ss -H -ltn 'sport = :4701' 2>/dev/null || true
+          echo "=== Stage data dir metadata ==="
+          ls -ld /home/junja/apps/personal-memo-stage /home/junja/apps/personal-memo-stage/data /home/junja/apps/personal-memo-stage/data/memos 2>&1 || true
+          find /home/junja/apps/personal-memo-stage/data \( ! -uid 1000 -o ! -gid 1000 \) -ls 2>/dev/null | head -n 20 || true
+          echo "=== Prod container sanity (read-only) ==="
+          docker ps --filter 'name=^/personal-memo$' --format '{{.Names}} {{.Status}} {{.Ports}}'
+          exit 0
+
+      - name: Download verified Nitro output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: memo-stage-nitro-${{ github.sha }}
+          path: ${{ runner.temp }}/memo-stage-nitro
+
+      - name: Build stage image
+        run: |
+          set -euo pipefail
+          mkdir -p .verified-nitro
+          tar -xzf "$RUNNER_TEMP/memo-stage-nitro/memo-stage-nitro.tar.gz" -C .verified-nitro
+          DOCKER_BUILDKIT=0 docker build \
+            --build-arg MEMO_USE_VERIFIED_OUTPUT=1 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t personal-memo:stage .
+
+      - name: Deploy personal-memo-stage container
+        env:
+          STAGE_DIR: /home/junja/apps/personal-memo-stage
+          STAGE_URL: https://memo-test.jun-devlog.win
+        run: |
+          set -euo pipefail
+
+          # 안전 가드: stage 전용 디렉토리·컨테이너·포트인지 확인한다 (운영과 절대 섞지 않는다).
+          if [ -d "$STAGE_DIR" ] && [ ! -f "$STAGE_DIR/.memo-stage" ]; then
+            echo "중단: .memo-stage 표시가 없는 기존 경로입니다 ($STAGE_DIR)" >&2
+            exit 1
+          fi
+          if docker container inspect personal-memo-stage >/dev/null 2>&1; then
+            environment="$(docker inspect --format '{{index .Config.Labels "win.jundevlog.memo.environment"}}' personal-memo-stage)"
+            [ "$environment" = stage ] || { echo '중단: 기존 컨테이너가 stage 소유가 아닙니다.' >&2; exit 1; }
+          elif [ -n "$(ss -H -ltn 'sport = :4701')" ]; then
+            echo '중단: 4701 포트를 다른 프로세스가 사용합니다.' >&2
+            exit 1
+          fi
+
+          mkdir -p "$STAGE_DIR/data/memos"
+          touch "$STAGE_DIR/.memo-stage"
+
+          # --user 1000:1000 실행 시 docker-entrypoint.sh 의 root chown 분기를 건너뛰므로
+          # root 소유 잔여 파일이 있으면 미리 1000:1000 으로 보정해 EACCES 를 예방한다.
+          if [ -n "$(find "$STAGE_DIR/data" \( ! -uid 1000 -o ! -gid 1000 \) -print -quit 2>/dev/null)" ]; then
+            echo "stage data 소유권 불일치 감지 — 1000:1000 으로 보정합니다"
+            docker run --rm --user 0:0 --entrypoint sh \
+              -v "$STAGE_DIR/data:/app/data" \
+              personal-memo:stage -c 'chown -R 1000:1000 /app/data'
+          fi
+          chmod 700 "$STAGE_DIR/data"
+
+          # 공개 체험용 비밀번호(memo-demo)의 scrypt 해시와 새 세션 키를 0600 임시 env 파일로 생성한다.
+          # 호스트 Node 버전에 의존하지 않도록 방금 빌드한 stage 이미지의 Node 24 를 사용한다.
+          ENV_FILE="$(mktemp)"
+          trap 'rm -f "$ENV_FILE"' EXIT
+          chmod 600 "$ENV_FILE"
+          docker run --rm --user 1000:1000 --cap-drop=ALL --entrypoint node personal-memo:stage --input-type=module -e '
+            import { randomBytes, scryptSync } from "node:crypto";
+            const salt = randomBytes(16);
+            const derived = scryptSync("memo-demo", salt, 64, { N: 16384, r: 8, p: 1 });
+            const hash = "$scrypt$n=16384,r=8,p=1$" + salt.toString("base64").replace(/=+$/, "") + "$" + derived.toString("base64").replace(/=+$/, "");
+            const sessionPassword = randomBytes(48).toString("hex");
+            process.stdout.write([
+              `NUXT_SESSION_PASSWORD=${sessionPassword}`,
+              "NUXT_SESSION_NAME=memo-stage-session",
+              `NUXT_ADMIN_PASSWORD_HASH=${hash}`,
+              "NUXT_SITE_URL=https://memo-test.jun-devlog.win",
+              "NUXT_DATA_DIR=/app/data",
+              "NUXT_DEMO_MODE=true",
+              "NUXT_GOOGLE_CALENDAR_ID=",
+              "NUXT_GOOGLE_SERVICE_ACCOUNT=",
+              "NUXT_GOOGLE_SERVICE_ACCOUNT_FILE=",
+            ].join("\n") + "\n");
+          ' > "$ENV_FILE"
+
+          grep -qE '^NUXT_ADMIN_PASSWORD_HASH=\$scrypt\$' "$ENV_FILE" || {
+            echo "중단: stage env 의 NUXT_ADMIN_PASSWORD_HASH 생성 검증 실패" >&2
+            exit 1
+          }
+
+          docker network inspect memo-stage-net >/dev/null 2>&1 || docker network create memo-stage-net
+          docker rm -f personal-memo-stage 2>/dev/null || true
+
+          docker run -d \
+            --name personal-memo-stage \
+            --label win.jundevlog.memo.environment=stage \
+            --restart unless-stopped \
+            --network memo-stage-net \
+            --user 1000:1000 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --memory=512m \
+            --cpus=0.5 \
+            --pids-limit=100 \
+            --env-file "$ENV_FILE" \
+            -v "$STAGE_DIR/data:/app/data" \
+            -p 127.0.0.1:4701:4700 \
+            personal-memo:stage >/dev/null
+
+      - name: Local health check (127.0.0.1:4701)
+        run: |
+          set -euo pipefail
+          if ! bash scripts/stage-demo/check-health.sh http://127.0.0.1:4701/api/health 30 2 3; then
+            echo "로컬 헬스체크 실패 — personal-memo-stage 로그:" >&2
+            docker logs --tail 60 personal-memo-stage >&2 || true
+            exit 1
+          fi
+          docker logs --tail 5 personal-memo-stage
+
+      - name: Seed demo memos (idempotent, non-destructive)
+        run: |
+          set -euo pipefail
+          docker run --rm --network host --user 1000:1000 --cap-drop=ALL --entrypoint node \
+            -v "$GITHUB_WORKSPACE/scripts/stage-demo:/stage-demo:ro" \
+            -e MEMO_STAGE_PASSWORD=memo-demo \
+            personal-memo:stage /stage-demo/seed.mjs --url http://127.0.0.1:4701
+
+      - name: External health check and demo-mode guard verification
+        run: |
+          set -euo pipefail
+          bash scripts/stage-demo/check-health.sh https://memo-test.jun-devlog.win/api/health 15 2 10
+
+          root_code="$(curl -sS --max-time 10 --max-redirs 0 -o /dev/null -w '%{http_code}' https://memo-test.jun-devlog.win/)"
+          echo "외부 루트 페이지 응답: HTTP $root_code"
+          [ "$root_code" = "200" ] || { echo "중단: 외부 루트 페이지가 HTTP 200 이 아닙니다 ($root_code)" >&2; exit 1; }
+
+          mcp_body="$(mktemp)"
+          trap 'rm -f "$mcp_body"' EXIT
+          mcp_code="$(curl -sS --max-time 10 --max-redirs 0 -o "$mcp_body" -w '%{http_code}' https://memo-test.jun-devlog.win/mcp)"
+          echo "외부 /mcp 응답: HTTP $mcp_code"
+          if [ "$mcp_code" != "403" ] || ! grep -q 'demo_mode_restricted' "$mcp_body"; then
+            echo "중단: NUXT_DEMO_MODE /mcp 403 차단 검증 실패 (HTTP $mcp_code)" >&2
+            head -c 300 "$mcp_body" >&2
+            echo "" >&2
+            exit 1
+          fi
+
+      - name: Prune dangling images
+        if: always()
+        run: docker image prune -f

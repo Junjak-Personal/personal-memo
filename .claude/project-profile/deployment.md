@@ -26,7 +26,8 @@
 - 컨테이너 `personal-memo-stage`, 이미지 태그 `personal-memo:stage`, 컨테이너 내부 포트 4700.
 - 데이터 `/home/junja/apps/personal-memo-stage/data` → `/app/data`. 운영 데이터와 별도.
 - 공개 체험 비밀번호는 README에 안내한다. 세션 키·쿠키 이름은 운영과 별도이며 캘린더 키는 전부 비운다.
-- `scripts/deploy-stage.sh`가 현재 운영 이미지의 SHA를 checkout과 대조한 뒤 동일 이미지 ID를 복제한다. 운영 컨테이너를 수정하지 않으며 stage는 수동 갱신이다.
+- `scripts/deploy-stage.sh`(로컬 SSH) 또는 `.github/workflows/deploy-stage.yml`(`workflow_dispatch`, `[self-hosted, n100]` 러너)로 수동 갱신한다. 운영 컨테이너(`personal-memo`, 4700)와 운영 시크릿은 건드리지 않는다.
+- 컨테이너 메모리는 `512m`이며, `--user 1000:1000` 기동 전 `data/` 소유권(`1000:1000`)을 확인·보정한다. 헬스체크(`scripts/stage-demo/check-health.sh`)는 리다이렉트 미추종으로 `HTTP 200` + `"ok":true`일 때만 통과한다.
 - `scripts/stage-demo/seed.mjs`는 stage origin·세션 쿠키를 확인한 뒤 기존 API로 빠진 견본만 추가한다. 기존 내용 수정·삭제·주기적 초기화 없음.
 - [실행 근거 및 추가 QA](../../_docs/complete/implementation/2026-11-04-stage-demo.md).
 

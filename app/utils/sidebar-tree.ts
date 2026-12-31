@@ -46,6 +46,72 @@ export function pointReference(x: number, y: number): VirtualAnchor {
   }
 }
 
+export type RowMenuAnchor = VirtualAnchor & { isConnected?: boolean }
+
+export interface RowMenuContentTarget {
+  align: 'start' | 'end'
+  source: 'context' | 'button'
+  anchor: RowMenuAnchor
+}
+
+function isConnectedAnchor(anchor: RowMenuAnchor): boolean {
+  return anchor.isConnected !== false
+}
+
+/**
+ * 공유 UDropdownMenu 의 content prop 을 계산한다.
+ * 닫힘 상태에서도 non-null `reference` 를 유지해야 Reka UI `useForwardProps` 가 `props.reference` 를
+ * 반응형 의존성으로 계속 추적해, 버튼 클릭 시 메뉴가 화면 밖(-200%)으로 밀리지 않는다.
+ */
+export function resolveRowMenuContent(
+  target: RowMenuContentTarget | null,
+  lastAnchor: RowMenuAnchor,
+  fallbackAnchor: VirtualAnchor,
+) {
+  const anchor = target?.anchor ?? (isConnectedAnchor(lastAnchor) ? lastAnchor : fallbackAnchor)
+  return {
+    align: target?.align ?? ('start' as const),
+    side: 'bottom' as const,
+    sideOffset: target?.source === 'context' ? 0 : 8,
+    reference: anchor,
+  }
+}
+
+/**
+ * 모바일 터치 롱프레스 직후 손가락을 뗄 때 발생하는 합성 click 만 1회 차단한다.
+ * 데스크톱 우클릭(`fromLongPress = false`)은 후속 click 이 없으므로 차단 상태를 남기지 않는다.
+ */
+export function createRowPressGuard() {
+  let suppressedKey: string | null = null
+  return {
+    mark(key: string, fromLongPress: boolean) {
+      suppressedKey = fromLongPress ? key : null
+    },
+    clear() {
+      suppressedKey = null
+    },
+    consume(key: string): boolean {
+      if (suppressedKey !== key) return false
+      suppressedKey = null
+      return true
+    },
+  }
+}
+
+const INTERACTIVE_TREE_CONTROL_SELECTOR = 'button, a, input, [role="checkbox"], [data-tree-no-drag]'
+
+export interface ClosestCapableTarget {
+  closest: (selector: string) => Element | object | null
+}
+
+/** 트리 행 내부 버튼·체크박스 등 인터랙티브 요소인지 판별한다(행 드래그 개시 차단용). */
+export function isInteractiveTreeControl(target: EventTarget | ClosestCapableTarget | null): boolean {
+  if (!target || typeof target !== 'object' || !('closest' in target) || typeof target.closest !== 'function') {
+    return false
+  }
+  return target.closest(INTERACTIVE_TREE_CONTROL_SELECTOR) !== null
+}
+
 /** 메뉴가 열려 있을 때만 대상 행의 항목을 계산한다. 닫혀 있으면 계산 함수를 호출하지 않는다. */
 export function resolveLazyMenuItems<TTarget, TItem>(
   target: TTarget | null,

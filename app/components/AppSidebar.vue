@@ -16,7 +16,7 @@ import { todayKst } from '#shared/utils/memo-date'
 import { applyOrder, byName, EMPTY_ORDER, moveKey, stepKey } from '#shared/utils/order'
 import { isScheduled, TODO_FOLDER } from '#shared/utils/todo'
 import { currentSearchResults, searchResultMenu } from '~/utils/search-result-menu'
-import { groupMemosByFolder, isHiddenTodoMemo, pointReference, resolveLazyMenuItems, sortFolderMemos, type VirtualAnchor } from '~/utils/sidebar-tree'
+import { createRowPressGuard, groupMemosByFolder, isHiddenTodoMemo, pointReference, resolveLazyMenuItems, resolveRowMenuContent, sortFolderMemos, type VirtualAnchor } from '~/utils/sidebar-tree'
 import type { Dragged, OrderSlot, RowTarget } from '~/composables/useTreeDragDrop'
 
 const MemoTemplatesDialog = defineAsyncComponent(() => import('~/components/MemoTemplatesDialog.vue'))
@@ -83,6 +83,8 @@ const expandedSet = computed(() => new Set(expanded.value))
 const currentFolder = computed(() => memoById.value.get(currentId.value ?? '')?.folder ?? '')
 const items = computed(() => (view.value ? toItems(view.value.folders, memosByFolder.value, '') : []))
 const selected = computed(() => findItem(items.value, currentId.value))
+const fallbackRowMenuAnchor: VirtualAnchor = pointReference(0, 0)
+const lastRowMenuAnchor = shallowRef<HTMLElement | VirtualAnchor>(fallbackRowMenuAnchor)
 const activeRowMenu = shallowRef<ActiveRowMenu | null>(null)
 const activeRowMenuItems = computed<SidebarMenuItem[][]>(() =>
   resolveLazyMenuItems(activeRowMenu.value, (target) => {
@@ -94,16 +96,9 @@ const activeRowMenuItems = computed<SidebarMenuItem[][]>(() =>
     return rowMenu(currentItem)
   }),
 )
-const activeRowMenuContent = computed(() => {
-  const target = activeRowMenu.value
-  if (!target) return { align: 'start' as const }
-  return {
-    align: target.align,
-    side: 'bottom' as const,
-    sideOffset: target.source === 'context' ? 0 : 8,
-    reference: target.anchor,
-  }
-})
+const activeRowMenuContent = computed(() =>
+  resolveRowMenuContent(activeRowMenu.value, lastRowMenuAnchor.value, fallbackRowMenuAnchor),
+)
 /** 안 끝난 할 일 수 — 「할 일」 옆에 보인다 */
 const openTodos = computed(() => view.value?.memos.filter((m) => m.done === false).length ?? 0)
 /** 오늘(KST) — 앱을 켜 둔 채 날이 바뀌면 다시 앱으로 돌아올 때 고친다 (onVisibility) */
@@ -161,7 +156,7 @@ const moreActive = computed(() => moreMenu.some((item) => item.to && route.path.
 
 const LONG_PRESS_MS = 700
 // 길게 누른 손가락을 뗄 때 생기는 click 으로 메모가 열리거나 폴더가 접히지 않게 한다.
-let pressedMenuRow: string | null = null
+const rowPressGuard = createRowPressGuard()
 let longPressTimer: ReturnType<typeof setTimeout> | null = null
 /** 목록 스크롤 위치 — 폰에서는 닫을 때 목록이 통째로 사라졌다가 열 때 맨 위부터 다시 그려진다. 열 때 되돌린다 */
 let sidebarScrollTop = 0
@@ -261,6 +256,7 @@ onBeforeUnmount(() => {
   searchSequence++
   cancelLongPress()
   closeRowMenu()
+  lastRowMenuAnchor.value = fallbackRowMenuAnchor
   document.removeEventListener('visibilitychange', onVisibility)
   sidebarOpen.value = false
   for (const remove of removeMenuHooks) remove()
@@ -583,79 +579,87 @@ function cancelLongPress() {
 }
 
 function closeRowMenu() {
+  rowPressGuard.clear()
   activeRowMenu.value = null
+}
+
+function openRowMenu(menu: ActiveRowMenu) {
+  lastRowMenuAnchor.value = menu.anchor
+  activeRowMenu.value = menu
 }
 
 function onSharedRowMenuOpen(open: boolean) {
   if (!open) closeRowMenu()
 }
 
-function openTreeContextAt(x: number, y: number, item: TreeItem, fallbackEl?: EventTarget | null) {
+function openTreeContextAt(x: number, y: number, item: TreeItem, fallbackEl?: EventTarget | null, fromLongPress = false) {
   cancelLongPress()
   const key = String(item.value)
-  pressedMenuRow = key
+  rowPressGuard.mark(key, fromLongPress)
   const anchor = x === 0 && y === 0 && fallbackEl instanceof HTMLElement ? fallbackEl : pointReference(x, y)
-  activeRowMenu.value = {
+  openRowMenu({
     kind: 'tree',
     key,
     item,
     source: 'context',
     anchor,
     align: 'start',
-  }
+  })
 }
 
 function openTreeButtonMenu(event: MouseEvent, item: TreeItem) {
   cancelLongPress()
+  rowPressGuard.clear()
   const key = String(item.value)
   if (activeRowMenu.value?.kind === 'tree' && activeRowMenu.value.key === key && activeRowMenu.value.source === 'button') {
     closeRowMenu()
     return
   }
   const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : pointReference(event.clientX, event.clientY)
-  activeRowMenu.value = {
+  openRowMenu({
     kind: 'tree',
     key,
     item,
     source: 'button',
     anchor,
     align: 'start',
-  }
+  })
 }
 
-function openSearchContextAt(x: number, y: number, hit: SearchHit, fallbackEl?: EventTarget | null) {
+function openSearchContextAt(x: number, y: number, hit: SearchHit, fallbackEl?: EventTarget | null, fromLongPress = false) {
   cancelLongPress()
-  pressedMenuRow = hit.id
+  rowPressGuard.mark(hit.id, fromLongPress)
   const anchor = x === 0 && y === 0 && fallbackEl instanceof HTMLElement ? fallbackEl : pointReference(x, y)
-  activeRowMenu.value = {
+  openRowMenu({
     kind: 'search',
     key: hit.id,
     hit,
     source: 'context',
     anchor,
     align: 'start',
-  }
+  })
 }
 
 function openSearchButtonMenu(event: MouseEvent, hit: SearchHit) {
   cancelLongPress()
+  rowPressGuard.clear()
   if (activeRowMenu.value?.kind === 'search' && activeRowMenu.value.key === hit.id && activeRowMenu.value.source === 'button') {
     closeRowMenu()
     return
   }
   const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : pointReference(event.clientX, event.clientY)
-  activeRowMenu.value = {
+  openRowMenu({
     kind: 'search',
     key: hit.id,
     hit,
     source: 'button',
     anchor,
     align: 'end',
-  }
+  })
 }
 
 function startRowLongPress(event: PointerEvent, open: (x: number, y: number) => void) {
-  pressedMenuRow = null
+  rowPressGuard.clear()
   cancelLongPress()
   if (event.pointerType === 'mouse' || event.defaultPrevented) return
   const { clientX, clientY } = event
@@ -666,8 +670,7 @@ function startRowLongPress(event: PointerEvent, open: (x: number, y: number) => 
 }
 
 function suppressPressClick(event: MouseEvent, key: string) {
-  if (pressedMenuRow !== key) return
-  pressedMenuRow = null
+  if (!rowPressGuard.consume(key)) return
   event.preventDefault()
   event.stopPropagation()
 }
@@ -695,6 +698,7 @@ async function applySearch() {
   const query = searchInput.value.trim()
   appliedQuery.value = query
   closeRowMenu()
+  lastRowMenuAnchor.value = fallbackRowMenuAnchor
   if (!query) {
     results.value = null
     searching.value = false
@@ -717,6 +721,7 @@ async function applySearch() {
 function resetSearch() {
   searchSequence++
   closeRowMenu()
+  lastRowMenuAnchor.value = fallbackRowMenuAnchor
   searching.value = false
   searchInput.value = ''
   appliedQuery.value = ''
@@ -870,7 +875,7 @@ async function logout() {
         :class="hit.id === currentId && 'bg-elevated'"
         data-testid="sidebar-search-result"
         @contextmenu.prevent="openSearchContextAt($event.clientX, $event.clientY, hit, $event.currentTarget)"
-        @pointerdown="startRowLongPress($event, (x, y) => openSearchContextAt(x, y, hit))"
+        @pointerdown="startRowLongPress($event, (x, y) => openSearchContextAt(x, y, hit, null, true))"
         @pointermove="cancelLongPress"
         @pointerup="cancelLongPress"
         @pointercancel="cancelLongPress"
@@ -927,7 +932,7 @@ async function logout() {
             :draggable="!coarsePointer"
             :data-testid="item.kind === 'folder' ? 'sidebar-folder-row' : 'sidebar-memo-row'"
             @contextmenu.prevent="openTreeContextAt($event.clientX, $event.clientY, item, $event.currentTarget)"
-            @pointerdown="startRowLongPress($event, (x, y) => openTreeContextAt(x, y, item))"
+            @pointerdown="startRowLongPress($event, (x, y) => openTreeContextAt(x, y, item, null, true))"
             @pointermove="cancelLongPress"
             @pointerup="cancelLongPress"
             @pointercancel="cancelLongPress"
@@ -942,7 +947,7 @@ async function logout() {
           >
             <template #leading>
               <!-- 할 일이면 아이콘 자리에 체크박스. 누름이 줄까지 올라가면 메모가 열리므로 여기서 멈춘다 -->
-              <span v-if="item.kind === 'memo' && item.done !== null" class="flex size-5 shrink-0 items-center justify-center" @click.stop>
+              <span v-if="item.kind === 'memo' && item.done !== null" data-tree-no-drag class="flex size-5 shrink-0 items-center justify-center" @click.stop>
                 <UCheckbox
                   :model-value="item.done === true"
                   :disabled="todo.pending.value.includes(String(item.value))"
@@ -963,9 +968,10 @@ async function logout() {
                 color="neutral"
                 variant="ghost"
                 size="xs"
+                :draggable="false"
                 :aria-label="item.kind === 'folder' ? '폴더 메뉴' : '메모 메뉴'"
                 :data-state="activeRowMenu?.kind === 'tree' && activeRowMenu.key === String(item.value) && activeRowMenu.source === 'button' ? 'open' : 'closed'"
-                class="hidden opacity-60 hover:opacity-100 data-[state=open]:opacity-100 lg:inline-flex"
+                class="hidden opacity-60 hover:opacity-100 data-[state=open]:opacity-100 [-webkit-user-drag:none] lg:inline-flex"
                 :data-testid="item.kind === 'folder' ? 'sidebar-folder-menu' : 'sidebar-memo-menu'"
                 @pointerdown.stop
                 @click.stop="openTreeButtonMenu($event, item)"

@@ -2,7 +2,18 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MemoMeta } from '#shared/types/memo'
 import { EMPTY_ORDER } from '#shared/utils/order'
 import { TODO_FOLDER } from '#shared/utils/todo'
-import { groupMemosByFolder, isHiddenTodoMemo, resolveLazyMenuItems, sortFolderMemos } from './sidebar-tree'
+import {
+  createRowPressGuard,
+  groupMemosByFolder,
+  isHiddenTodoMemo,
+  isInteractiveTreeControl,
+  pointReference,
+  resolveLazyMenuItems,
+  resolveRowMenuContent,
+  sortFolderMemos,
+  type RowMenuAnchor,
+  type VirtualAnchor,
+} from './sidebar-tree'
 
 function memo(patch: Partial<MemoMeta> & { id: string }): MemoMeta {
   return {
@@ -62,5 +73,89 @@ describe('sidebar-tree 그룹핑·정렬·지연 메뉴', () => {
     expect(resolveLazyMenuItems('memo-1', build)).toEqual([[{ label: 'memo-1' }]])
     expect(build).toHaveBeenCalledTimes(1)
     expect(build).toHaveBeenCalledWith('memo-1')
+  })
+
+  it('resolveRowMenuContent 는 닫힘·열림 모든 상태에서 non-null reference 를 유지한다', () => {
+    const fallback = pointReference(0, 0)
+    const connectedButton: RowMenuAnchor = {
+      isConnected: true,
+      getBoundingClientRect: () => new DOMRect(197, 230, 24, 24),
+    }
+    const detachedButton: RowMenuAnchor = {
+      isConnected: false,
+      getBoundingClientRect: () => new DOMRect(0, 0, 0, 0),
+    }
+    const contextAnchor: VirtualAnchor = pointReference(80, 240)
+
+    // 초기 닫힘 상태에서도 reference 키가 non-null 이어야 Reka UI useForwardProps 가 추적한다.
+    const initialClosed = resolveRowMenuContent(null, fallback, fallback)
+    expect(initialClosed).toEqual({
+      align: 'start',
+      side: 'bottom',
+      sideOffset: 8,
+      reference: fallback,
+    })
+
+    // 트리 ⋯ 버튼으로 열릴 때 해당 버튼 앵커를 전달한다.
+    const openedByButton = resolveRowMenuContent(
+      { align: 'start', source: 'button', anchor: connectedButton },
+      connectedButton,
+      fallback,
+    )
+    expect(openedByButton).toEqual({
+      align: 'start',
+      side: 'bottom',
+      sideOffset: 8,
+      reference: connectedButton,
+    })
+
+    // 우클릭 컨텍스트 메뉴는 sideOffset 0 으로 가상 앵커를 전달한다.
+    const openedByContext = resolveRowMenuContent(
+      { align: 'start', source: 'context', anchor: contextAnchor },
+      contextAnchor,
+      fallback,
+    )
+    expect(openedByContext).toEqual({
+      align: 'start',
+      side: 'bottom',
+      sideOffset: 0,
+      reference: contextAnchor,
+    })
+
+    // 닫힘 전환 중에는 연결된 직전 앵커를 유지하고, 분리된 DOM 앵커는 fallback 으로 되돌린다.
+    expect(resolveRowMenuContent(null, connectedButton, fallback).reference).toBe(connectedButton)
+    expect(resolveRowMenuContent(null, detachedButton, fallback).reference).toBe(fallback)
+  })
+
+  it('createRowPressGuard 는 터치 롱프레스 직후 1회 클릭만 차단하고 데스크톱 우클릭에는 차단 상태를 남기지 않는다', () => {
+    const guard = createRowPressGuard()
+
+    // 데스크톱 우클릭(fromLongPress=false)은 다음 클릭을 삼키지 않는다.
+    guard.mark('folder:2026년', false)
+    expect(guard.consume('folder:2026년')).toBe(false)
+
+    // 터치 롱프레스(fromLongPress=true)는 같은 행의 합성 click 만 1회 차단한다.
+    guard.mark('folder:2026년', true)
+    expect(guard.consume('folder:다른폴더')).toBe(false)
+    expect(guard.consume('folder:2026년')).toBe(true)
+    expect(guard.consume('folder:2026년')).toBe(false)
+
+    // 메뉴 닫기(clear) 또는 데스크톱 우클릭은 이전 롱프레스 차단 상태를 초기화한다.
+    guard.mark('folder:2026년', true)
+    guard.clear()
+    expect(guard.consume('folder:2026년')).toBe(false)
+
+    guard.mark('folder:2026년', true)
+    guard.mark('folder:2026년', false)
+    expect(guard.consume('folder:2026년')).toBe(false)
+  })
+
+  it('isInteractiveTreeControl 은 행 내부 버튼·체크박스 등 인터랙티브 요소만 판별한다', () => {
+    const buttonTarget = { closest: vi.fn(() => ({})) }
+    const labelTarget = { closest: vi.fn(() => null) }
+
+    expect(isInteractiveTreeControl(buttonTarget)).toBe(true)
+    expect(isInteractiveTreeControl(labelTarget)).toBe(false)
+    expect(isInteractiveTreeControl(null)).toBe(false)
   })
 })
